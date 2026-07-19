@@ -1,0 +1,21 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "buyIns",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "sessionId", "order": "ASC" },
+        { "fieldPath": "createdAt", "order": "DESC" }
+      ]
+    },
+    {
+      "collectionGroup": "cashouts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "sessionId", "order": "ASC" },
+        { "fieldPath": "createdAt", "order": "DESC" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}
