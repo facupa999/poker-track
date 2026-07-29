@@ -1,0 +1,23 @@
+- generic [ref=e2]:
+  - generic [ref=e5]:
+    - banner [ref=e6]:
+      - heading "Poker Track" [level=1] [ref=e7]
+      - button "Salir" [ref=e8] [cursor=pointer]
+    - main [ref=e9]:
+      - heading "Partidas activas" [level=2] [ref=e10]
+      - generic [ref=e11]:
+        - paragraph [ref=e12]: No tenés partidas activas
+        - paragraph [ref=e13]: Creá una nueva o esperá que te inviten
+    - button "+" [active] [ref=e14] [cursor=pointer]
+  - dialog [ref=e15]:
+    - heading "Nueva partida" [level=2] [ref=e16]
+    - textbox "Nombre de la partida (opcional)" [ref=e17]
+    - generic [ref=e18]:
+      - heading "Jugadores" [level=3] [ref=e19]
+      - textbox "Buscar jugador registrado..." [ref=e21]
+      - generic [ref=e22]:
+        - textbox "Nombre de invitado..." [ref=e23]
+        - button "Agregar" [disabled] [ref=e24] [cursor=pointer]
+    - generic [ref=e25]:
+      - button "Cancelar" [ref=e26] [cursor=pointer]
+      - button "Crear partida" [disabled] [ref=e27] [cursor=pointer]

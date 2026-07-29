@@ -1,0 +1,8 @@
+- generic [ref=f6e41]:
+  - banner [ref=f6e42]:
+    - heading "Poker Track" [level=1] [ref=f6e43]
+    - button "Salir" [ref=f6e44] [cursor=pointer]
+  - main [ref=f6e45]:
+    - heading "Partidas activas" [level=2] [ref=f6e46]
+    - paragraph [ref=f6e47]: Cargando...
+  - button "+" [ref=f6e48] [cursor=pointer]

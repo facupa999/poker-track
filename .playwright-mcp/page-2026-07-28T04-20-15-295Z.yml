@@ -1,0 +1,54 @@
+- generic [ref=f6e150]:
+  - banner [ref=f6e151]:
+    - button "←" [ref=f6e152] [cursor=pointer]
+    - heading "Test partida" [level=1] [ref=f6e156]
+    - generic [ref=f6e157]: admin
+  - main [ref=f6e154]:
+    - generic [ref=f6e158]:
+      - generic [ref=f6e159]:
+        - generic [ref=f6e160]:
+          - generic [ref=f6e161]:
+            - text: Carlos Gomez
+            - generic [ref=f6e162]: inv
+            - generic [ref=f6e163]: 1 pend.
+          - generic [ref=f6e164]: $1.000
+        - generic [ref=f6e166]:
+          - text: $1.000
+          - generic [ref=f6e167]: ⏳
+      - generic [ref=f6e168]:
+        - generic [ref=f6e169]:
+          - generic [ref=f6e170]:
+            - text: Martin Lopez
+            - generic [ref=f6e171]: inv
+            - generic [ref=f6e172]: 1 pend.
+          - generic [ref=f6e173]: $500
+        - generic [ref=f6e175]:
+          - text: $500
+          - generic [ref=f6e176]: ⏳
+      - generic [ref=f6e177]:
+        - generic [ref=f6e178]:
+          - generic [ref=f6e179]:
+            - text: Lucia Fernandez
+            - generic [ref=f6e180]: inv
+            - generic [ref=f6e181]: 1 pend.
+          - generic [ref=f6e182]: $500
+        - generic [ref=f6e184]:
+          - text: $500
+          - generic [ref=f6e185]: ⏳
+      - generic [ref=f6e186]:
+        - generic [ref=f6e187]: Pozo total
+        - strong [ref=f6e188]: $2.000
+    - generic [ref=f6e189]:
+      - heading "Agregar compra" [level=3] [ref=f6e190]
+      - generic [ref=f6e191]:
+        - generic [ref=f6e192]: Jugador
+        - combobox "Jugador" [ref=f6e193]:
+          - option "Seleccionar..." [selected]
+          - option "Carlos Gomez"
+          - option "Martin Lopez"
+          - option "Lucia Fernandez"
+      - generic [ref=f6e194]:
+        - generic [ref=f6e195]: Monto ($)
+        - spinbutton "Monto ($)" [ref=f6e196]
+      - button "Agregar" [disabled] [ref=f6e197] [cursor=pointer]
+    - paragraph [ref=f6e199]: Hay compras pendientes de confirmar

@@ -1,0 +1,18 @@
+- generic [ref=e44]:
+  - banner [ref=e45]:
+    - heading "Poker Track" [level=1] [ref=e46]
+    - generic [ref=e47]:
+      - button "Historial" [ref=e48] [cursor=pointer]
+      - button "Stats" [ref=e49] [cursor=pointer]
+      - button "🌙" [ref=e50] [cursor=pointer]
+      - button "Salir" [ref=e51] [cursor=pointer]
+  - main [ref=e52]:
+    - heading "Partidas activas" [level=2] [ref=e53]
+    - generic [ref=e56]:
+      - button "Nueva Sesion 2 jugadores" [ref=e57] [cursor=pointer]:
+        - generic [ref=e58]: Nueva Sesion
+        - generic [ref=e59]: 2 jugadores
+      - button "Test Session 2 jugadores" [ref=e60] [cursor=pointer]:
+        - generic [ref=e61]: Test Session
+        - generic [ref=e62]: 2 jugadores
+  - button "+" [ref=e55] [cursor=pointer]

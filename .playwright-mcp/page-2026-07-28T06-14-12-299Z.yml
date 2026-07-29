@@ -1,0 +1,42 @@
+- generic [ref=f1e1]:
+  - generic [ref=f1e3]:
+    - generic [ref=f1e4]:
+      - generic [ref=f1e6]:
+        - generic [ref=f1e7]: Cargando
+        - progressbar [ref=f1e8]
+      - main [ref=f1e15]:
+        - generic [ref=f1e24]:
+          - heading "Accede a tu cuenta" [level=1] [ref=f1e25]
+          - generic [ref=f1e26]: con tu Cuenta de Google. Esta cuenta estará disponible para otras apps de Google en el navegador.
+        - generic [ref=f1e29]:
+          - generic [ref=f1e34]:
+            - generic [ref=f1e39]:
+              - textbox "Correo electrónico o teléfono" [active] [ref=f1e40]
+              - generic: Correo electrónico o teléfono
+            - button "¿Olvidaste el correo electrónico?" [ref=f1e44] [cursor=pointer]
+          - generic [ref=f1e47]:
+            - text: ¿Esta no es tu computadora? Usa el modo de invitado para navegar de forma privada.
+            - link "Más información sobre el uso del Modo de invitado (vínculo externo, se abre en una ventana nueva)" [ref=f1e48] [cursor=pointer]:
+              - /url: https://support.google.com/chrome/answer/6130773?hl=es-419
+              - text: Más información para usar el modo de invitado
+        - generic [ref=f1e50]:
+          - button "Siguiente" [ref=f1e54]
+          - button "Crear cuenta" [ref=f1e62]
+    - contentinfo [ref=f1e69]:
+      - combobox "Cambiar de idioma Español (Latinoamérica)" [ref=f1e73] [cursor=pointer]:
+        - generic: Español (Latinoamérica)
+      - list [ref=f1e75]:
+        - listitem [ref=f1e76]:
+          - link "Abrir el Centro de ayuda de la Cuenta de Google (vínculo externo, se abre en una ventana nueva)" [ref=f1e77] [cursor=pointer]:
+            - /url: https://support.google.com/accounts?hl=es-419&p=account_iph
+            - text: Ayuda
+        - listitem [ref=f1e78]:
+          - link "Política de Privacidad (vínculo externo, se abre en una ventana nueva)" [ref=f1e79] [cursor=pointer]:
+            - /url: https://accounts.google.com/TOS?loc=AR&hl=es-419&privacy=true
+            - text: Privacidad
+        - listitem [ref=f1e80]:
+          - link "Condiciones del Servicio de Google (vínculo externo, se abre en una ventana nueva)" [ref=f1e81] [cursor=pointer]:
+            - /url: https://accounts.google.com/TOS?loc=AR&hl=es-419
+            - text: Condiciones
+  - iframe [ref=f1e82]:
+    

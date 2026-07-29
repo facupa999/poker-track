@@ -1,0 +1,11 @@
+- generic [ref=e6]:
+  - heading "Poker Track" [level=1] [ref=e7]
+  - paragraph [ref=e8]: Ingresá a tu cuenta
+  - generic [ref=e9]:
+    - textbox "Email" [ref=e10]: facundo.pazabella99@gmail.com
+    - textbox "Contraseña" [ref=e11]: "@PTfpa591@"
+    - button "Ingresar" [ref=e12] [cursor=pointer]
+    - generic [ref=e13]: o
+    - button "Ingresar con Google" [ref=e14] [cursor=pointer]
+    - link "¿No tenés cuenta? Registrate" [ref=e15] [cursor=pointer]:
+      - /url: "#/register"

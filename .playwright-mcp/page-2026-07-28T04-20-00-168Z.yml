@@ -1,0 +1,6 @@
+- generic [ref=f6e150]:
+  - banner [ref=f6e151]:
+    - button "←" [ref=f6e152] [cursor=pointer]
+    - heading "Partida" [level=1] [ref=f6e153]
+  - main [ref=f6e154]:
+    - paragraph [ref=f6e155]: Cargando...

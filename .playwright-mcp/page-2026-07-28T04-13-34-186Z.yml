@@ -1,0 +1,44 @@
+- generic [ref=f6e91]:
+  - banner [ref=f6e92]:
+    - button "←" [ref=f6e93] [cursor=pointer]
+    - heading "Test partida" [level=1] [ref=f6e94]
+    - generic [ref=f6e95]: admin
+  - main [ref=f6e96]:
+    - generic [ref=f6e97]:
+      - generic [ref=f6e98]:
+        - generic [ref=f6e99]:
+          - generic [ref=f6e100]:
+            - text: Carlos Gomez
+            - generic [ref=f6e101]: inv
+            - generic [ref=f6e127]: 1 pend.
+          - generic [ref=f6e102]: $1.000
+        - generic [ref=f6e129]:
+          - text: $1.000
+          - generic [ref=f6e130]: ⏳
+      - generic [ref=f6e104]:
+        - generic [ref=f6e105]:
+          - text: Martin Lopez
+          - generic [ref=f6e106]: inv
+        - generic [ref=f6e107]: $0
+      - generic [ref=f6e109]:
+        - generic [ref=f6e110]:
+          - text: Lucia Fernandez
+          - generic [ref=f6e111]: inv
+        - generic [ref=f6e112]: $0
+      - generic [ref=f6e113]:
+        - generic [ref=f6e114]: Pozo total
+        - strong [ref=f6e115]: $1.000
+    - generic [ref=f6e116]:
+      - heading "Agregar compra" [level=3] [ref=f6e117]
+      - generic [ref=f6e118]:
+        - generic [ref=f6e119]: Jugador
+        - combobox "Jugador" [ref=f6e120]:
+          - option "Seleccionar..."
+          - option "Carlos Gomez"
+          - option "Martin Lopez" [selected]
+          - option "Lucia Fernandez"
+      - generic [ref=f6e121]:
+        - generic [ref=f6e122]: Monto ($)
+        - spinbutton "Monto ($)" [ref=f6e123]
+      - button "Agregar" [disabled] [ref=f6e124] [cursor=pointer]
+    - paragraph [ref=f6e131]: Hay compras pendientes de confirmar

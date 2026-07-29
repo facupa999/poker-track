@@ -2,46 +2,56 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Users
-    match /users/{userId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null
-                    && request.resource.data.uid == request.auth.uid;
-      allow update: if request.auth != null
-                    && request.auth.uid == resource.data.uid;
+    function isSessionMember(sessionId) {
+      let session = get(/databases/$(database)/documents/sessions/$(sessionId));
+      return request.auth.uid in session.data.playerIds
+          || session.data.createdBy == request.auth.uid;
     }
 
-    // Sessions
-    match /sessions/{sessionId} {
+    function isSessionCreator(sessionId) {
+      return get(/databases/$(database)/documents/sessions/$(sessionId)).data.createdBy == request.auth.uid;
+    }
+
+    match /users/{userId} {
       allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == userId;
+    }
 
-      allow create: if request.auth != null
-                    && request.resource.data.adminId == request.auth.uid;
-
+    match /sessions/{sessionId} {
+      allow read: if request.auth != null
+        && (request.auth.uid in resource.data.playerIds
+         || request.auth.uid == resource.data.createdBy);
+      allow create: if request.auth != null;
       allow update: if request.auth != null
-                    && (request.auth.uid == resource.data.adminId
-                        || request.auth.uid == resource.data.adminId);
+        && request.auth.uid == resource.data.createdBy;
+    }
 
-      // Buy-ins
-      match /buyIns/{buyInId} {
-        allow read: if request.auth != null;
-        allow create: if request.auth != null
-                      && request.resource.data.sessionId == sessionId;
-        allow update: if request.auth != null
-                      && (request.auth.uid == resource.data.playerId
-                          || request.auth.uid == get(/databases/$(database)/documents/sessions/$(sessionId)).data.adminId);
-        allow delete: if request.auth != null
-                      && request.auth.uid == get(/databases/$(database)/documents/sessions/$(sessionId)).data.adminId;
-      }
+    match /buyins/{buyinId} {
+      allow read: if request.auth != null
+        && isSessionMember(resource.data.sessionId);
+      allow create: if request.auth != null
+        && isSessionMember(request.resource.data.sessionId);
+      allow update: if request.auth != null
+        && (request.auth.uid == resource.data.playerId
+         || isSessionCreator(resource.data.sessionId));
+    }
 
-      // Cashouts
-      match /cashouts/{cashoutId} {
-        allow read: if request.auth != null;
-        allow create: if request.auth != null
-                      && request.resource.data.sessionId == sessionId;
-        allow update, delete: if request.auth != null
-                              && request.auth.uid == get(/databases/$(database)/documents/sessions/$(sessionId)).data.adminId;
-      }
+    match /cashouts/{cashoutId} {
+      allow read: if request.auth != null
+        && isSessionMember(resource.data.sessionId);
+      allow create: if request.auth != null
+        && isSessionMember(request.resource.data.sessionId);
+      allow update: if request.auth != null
+        && isSessionCreator(resource.data.sessionId);
+    }
+
+    match /settlements/{settlementId} {
+      allow read: if request.auth != null
+        && isSessionMember(resource.data.sessionId);
+      allow create: if request.auth != null
+        && isSessionCreator(request.resource.data.sessionId);
+      allow update: if request.auth != null
+        && isSessionCreator(resource.data.sessionId);
     }
   }
 }

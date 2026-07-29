@@ -1,0 +1,10 @@
+- generic [ref=e65]:
+  - banner [ref=e66]:
+    - heading "Poker Track" [level=1] [ref=e67]
+    - button "Salir" [ref=e68] [cursor=pointer]
+  - main [ref=e69]:
+    - heading "Partidas activas" [level=2] [ref=e70]
+    - generic [ref=e71]:
+      - paragraph [ref=e72]: No tenés partidas activas
+      - paragraph [ref=e73]: Creá una nueva o esperá que te inviten
+  - button "+" [ref=e74] [cursor=pointer]

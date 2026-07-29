@@ -1,0 +1,10 @@
+- generic [ref=e68]:
+  - heading "Poker Track" [level=1] [ref=e69]
+  - paragraph [ref=e70]: Creá tu cuenta
+  - generic [ref=e71]:
+    - textbox "Nombre de usuario" [ref=e72]
+    - textbox "Email" [ref=e73]
+    - textbox "Contraseña" [ref=e74]
+    - button "Registrarse" [ref=e75] [cursor=pointer]
+    - link "¿Ya tenés cuenta? Ingresá" [ref=e76] [cursor=pointer]:
+      - /url: "#/login"

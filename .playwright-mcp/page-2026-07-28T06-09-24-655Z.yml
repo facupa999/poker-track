@@ -1,0 +1,38 @@
+- generic [ref=e113]:
+  - banner [ref=e114]:
+    - button "←" [ref=e115] [cursor=pointer]
+    - heading "Test Session" [level=1] [ref=e116]
+    - generic [ref=e117]: admin
+  - main [ref=e118]:
+    - generic [ref=e119]:
+      - generic [ref=e120]:
+        - generic [ref=e121]:
+          - generic [ref=e122]:
+            - text: Jugador1
+            - generic [ref=e123]: inv
+            - generic [ref=e144]: 1 pend.
+          - generic [ref=e124]: $1.000
+        - generic [ref=e146]:
+          - text: $1.000
+          - generic [ref=e147]: ⏳
+      - generic [ref=e126]:
+        - generic [ref=e127]:
+          - text: Jugador2
+          - generic [ref=e128]: inv
+        - generic [ref=e129]: $0
+      - generic [ref=e130]:
+        - generic [ref=e131]: Pozo total
+        - strong [ref=e132]: $1.000
+    - generic [ref=e133]:
+      - heading "Agregar compra" [level=3] [ref=e134]
+      - generic [ref=e135]:
+        - generic [ref=e136]: Jugador
+        - combobox "Jugador" [ref=e137]:
+          - option "Seleccionar..."
+          - option "Jugador1" [selected]
+          - option "Jugador2"
+      - generic [ref=e138]:
+        - generic [ref=e139]: Monto ($)
+        - spinbutton "Monto ($)" [ref=e140]
+      - button "Agregar" [disabled] [ref=e141] [cursor=pointer]
+    - paragraph [ref=e148]: Hay compras pendientes de confirmar
