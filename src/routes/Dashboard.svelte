@@ -3,7 +3,6 @@
   import { logout, auth } from '../lib/auth.js'
   import { getActiveSessions, createSession } from '../lib/services/sessionService.js'
   import PlayerSelector from '../components/PlayerSelector.svelte'
-  import PwaInstall from '../components/PwaInstall.svelte'
   import { toggleTheme, getTheme } from '../lib/theme.js'
 
   let dark = $state(getTheme() === 'dark')
@@ -51,7 +50,6 @@
     <div class="header-actions">
       <button class="btn-outline" onclick={() => push('/history')}>Historial</button>
       <button class="btn-outline" onclick={() => push('/stats')}>Stats</button>
-      <PwaInstall />
       <button
         class="btn-outline theme-btn"
         onclick={() => { toggleTheme(); dark = getTheme() === 'dark' }}

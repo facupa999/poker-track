@@ -1,6 +1,7 @@
 <script>
   import Router from 'svelte-spa-router'
   import { onAuthChange } from './lib/auth.js'
+  import PwaInstall from './components/PwaInstall.svelte'
   import { registerSW, requestPermission } from './lib/notifications.js'
   import { initTheme } from './lib/theme.js'
   import Login from './routes/Login.svelte'
@@ -39,9 +40,12 @@
   <div class="loading-screen">
     <p>Cargando...</p>
   </div>
-{:else}
+  {:else}
   {#key user}
     <Router {routes} />
+    {#if user}
+      <PwaInstall />
+    {/if}
   {/key}
 {/if}
 
