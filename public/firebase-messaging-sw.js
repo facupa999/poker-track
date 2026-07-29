@@ -18,3 +18,5 @@ messaging.onBackgroundMessage((payload) => {
     icon: '/favicon.svg',
   })
 })
+
+self.addEventListener('fetch', () => {})
