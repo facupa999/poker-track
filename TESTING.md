@@ -64,7 +64,7 @@ App en producción: https://poker-track-ebb4e.web.app
 | Buscar registrado | Escribir nombre en "Buscar jugador registrado..." | Aparecen sugerencias debajo |
 | Agregar registrado | Click en una sugerencia | Aparece en la lista de seleccionados |
 | Agregar invitado | Escribir nombre en "Nombre de invitado..." + click "Agregar" | Aparece en lista con badge "invitado" |
-| Agregar mismo invitado dos veces | Escribir + agregar el mismo nombre dos veces | Se agrega duplicado (sin validación) |
+| Agregar mismo invitado dos veces | Escribir + agregar el mismo nombre dos veces | Se muestran como dos jugadores distintos; compras, cash-outs y liquidación no se mezclan |
 | Quitar jugador | Click "x" al lado del nombre | Desaparece de la lista |
 
 ### 3.3 Creación
@@ -138,6 +138,8 @@ App en producción: https://poker-track-ebb4e.web.app
 | Ingresar cash-outs | Admin click "Finalizar sesión" → aparece formulario con inputs por jugador | Campo para cada jugador |
 | Dejar en 0 | Si un jugador no ganó nada | Poner 0 o vacío |
 | Calcular | Completar todos → "Calcular liquidación" | Se muestran transferencias sugeridas |
+| Editar cash-outs | Desde liquidación, click "Editar cash-outs" | Se recuperan los importes actuales; al guardar se reemplazan sin duplicar registros |
+| Total inválido | Ingresar cash-outs cuya suma difiere del pozo confirmado → "Cerrar sesión" | El cierre falla y muestra que ambos totales deben coincidir |
 
 ### 6.2 Algoritmo greedy
 | Paso | Cómo probarlo | Resultado esperado |
@@ -155,6 +157,7 @@ App en producción: https://poker-track-ebb4e.web.app
 | Paso | Cómo probarlo | Resultado esperado |
 |---|---|---|
 | Marcar transferencia | Click "Marcar pagado" en una transferencia | Cambia a "✓ Pagado" con fondo verde |
+| Permiso de pago | Abrir una transferencia como tercero no involucrado | No aparece "Marcar pagado"; admin, pagador y receptor sí pueden marcarla |
 
 ---
 
@@ -166,6 +169,8 @@ App en producción: https://poker-track-ebb4e.web.app
 | Invitados no confirman | Buy-in a invitado | Aparece directamente confirmado |
 | Solo admin agrega compras | Jugador no-admin intenta ver formulario | No ve el formulario "Agregar compra" |
 | No-admin no ve botón finalizar | Jugador entra a sesión activa | No ve "Finalizar sesión" |
+| Integridad al cerrar | Click rápido dos veces "Cerrar sesión" | Se crea una sola liquidación y la sesión queda cerrada una sola vez |
+| Sesión cerrada inmutable | Intentar crear/editar buy-ins o cash-outs tras cerrar (cliente o consola) | Firestore rechaza la operación |
 | Múltiples sesiones activas | Crear 2+ partidas | Dashboard muestra todas |
 
 ---
@@ -177,6 +182,7 @@ App en producción: https://poker-track-ebb4e.web.app
 | Permiso | Abrir app → se solicita permiso de notificaciones | El navegador pregunta "¿Permitir notificaciones?" |
 | Push al agregar buy-in | Admin agrega buy-in a jugador registrado con FCM token | Jugador recibe notificación |
 | Push al rechazar | Jugador rechaza compra | Admin recibe notificación |
+| Push en primer plano | Mantener la app abierta y recibir un push | El navegador muestra la notificación sin requerir que la app esté en segundo plano |
 
 *Nota: Las notificaciones push requieren plan Blaze y FCM configurado.*
 

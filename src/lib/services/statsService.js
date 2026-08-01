@@ -29,11 +29,11 @@ export async function getPlayerStats(userId) {
     const cashoutList = cashouts.docs.map((d) => ({ id: d.id, ...d.data() }))
 
     const playerBuyins = buyinList
-      .filter((b) => (b.playerId === userId || b.playerId === s.players.find((p) => p.userId === userId)?.displayName) && b.status !== 'cancelled')
+      .filter((b) => b.playerId === userId && b.status === 'confirmed')
       .reduce((s, b) => s + b.amount, 0)
 
     const playerCashouts = cashoutList
-      .filter((c) => c.playerId === userId || c.playerId === s.players.find((p) => p.userId === userId)?.displayName)
+      .filter((c) => c.playerId === userId)
       .reduce((s, c) => s + c.amount, 0)
 
     const net = playerCashouts - playerBuyins

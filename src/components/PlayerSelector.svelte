@@ -28,7 +28,11 @@
   function addGuest() {
     const name = guestName.trim()
     if (!name) return
-    selectedPlayers = [...selectedPlayers, { userId: null, displayName: name }]
+    selectedPlayers = [...selectedPlayers, {
+      userId: null,
+      playerId: `guest-${crypto.randomUUID()}`,
+      displayName: name,
+    }]
     guestName = ''
   }
 

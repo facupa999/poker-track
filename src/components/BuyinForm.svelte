@@ -8,19 +8,17 @@
   let loading = $state(false)
   let error = $state('')
 
-  const playerOptions = $derived(players.filter((p) => p.userId !== addedBy || true))
-
   async function handleSubmit(e) {
     e.preventDefault()
     if (!selectedPlayer || !amount) return
     loading = true
-    const player = players.find((p) => p.userId === selectedPlayer || p.displayName === selectedPlayer)
+    const player = players.find((p) => (p.userId || p.playerId || p.displayName) === selectedPlayer)
     if (!player) return
     try {
       error = ''
       await addBuyin({
         sessionId,
-        playerId: player.userId,
+        playerId: player.userId || player.playerId || player.displayName,
         playerDisplayName: player.displayName,
         amount: Number(amount),
         addedBy,
@@ -47,7 +45,7 @@
     <select id="player-select" bind:value={selectedPlayer}>
       <option value="">Seleccionar...</option>
       {#each players as p}
-        <option value={p.userId || p.displayName}>{p.displayName}</option>
+        <option value={p.userId || p.playerId || p.displayName}>{p.displayName}</option>
       {/each}
     </select>
   </div>

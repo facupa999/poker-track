@@ -11,18 +11,37 @@ import {
 } from 'firebase/auth'
 import { setDoc, getDoc, doc } from 'firebase/firestore'
 
+async function ensurePublicProfile(user) {
+  await setDoc(doc(db, 'publicProfiles', user.uid), {
+    displayName: user.displayName || 'Jugador',
+  })
+}
+
 export function onAuthChange(callback) {
-  return onAuthStateChanged(auth, callback)
+  return onAuthStateChanged(auth, async (user) => {
+    if (user) {
+      try {
+        await ensurePublicProfile(user)
+      } catch (error) {
+        console.info('Public profile sync failed', error)
+      }
+    }
+    callback(user)
+  })
 }
 
 export async function register(email, password, displayName) {
   const cred = await createUserWithEmailAndPassword(auth, email, password)
   await updateProfile(cred.user, { displayName })
-  await setDoc(doc(db, 'users', cred.user.uid), {
+  const profile = {
     displayName,
     email,
     createdAt: new Date().toISOString(),
-  })
+  }
+  await Promise.all([
+    setDoc(doc(db, 'users', cred.user.uid), profile),
+    ensurePublicProfile(cred.user),
+  ])
   return cred.user
 }
 
@@ -44,6 +63,7 @@ export async function loginWithGoogle() {
       createdAt: new Date().toISOString(),
     })
   }
+  await ensurePublicProfile(user)
   return user
 }
 

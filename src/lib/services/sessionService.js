@@ -16,6 +16,7 @@ const col = collection(db, 'sessions')
 
 export async function createSession({ name, createdBy, players }) {
   const playerIds = [...new Set([...players.filter((p) => p.userId).map((p) => p.userId), createdBy])]
+  const playerKeys = players.map((p) => p.userId || p.playerId || p.displayName)
   const ref = await addDoc(col, {
     name: name || '',
     createdAt: serverTimestamp(),
@@ -24,6 +25,7 @@ export async function createSession({ name, createdBy, players }) {
     createdBy,
     players,
     playerIds,
+    playerKeys,
     totalPot: 0,
   })
   return ref.id

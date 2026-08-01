@@ -2,11 +2,11 @@
 
 ## Project Structure & Module Organization
 
-This is a Svelte 5 single-page app built with Vite and backed by Firebase.
+This is a Svelte 5 SPA built with Vite and Firebase.
 
 - `src/routes/` contains routed screens such as `Dashboard.svelte` and `SessionView.svelte`.
 - `src/components/` contains reusable UI components.
-- `src/lib/` holds Firebase integration, services, and utilities. Put Firestore access in `src/lib/services/`; keep calculation helpers in `src/lib/utils/`.
+- `src/lib/` holds Firebase integration, services, and utilities. Put Firestore access in `src/lib/services/` and calculations in `src/lib/utils/`. User data is in `users/`; the player picker uses `publicProfiles/`.
 - `src/app.css` defines global styling and `src/App.svelte` owns the router and app-wide behavior.
 - `functions/index.js` contains Firebase Cloud Functions.
 - `public/` contains PWA and static assets. Firebase security and deployment configuration lives in `firestore.rules`, `firestore.indexes.json`, and `firebase.json`.
@@ -37,4 +37,4 @@ Use short, imperative commit subjects in the existing style, for example `fix PW
 
 ## Security & Configuration
 
-Copy `.env.example` to `.env` and populate `VITE_FIREBASE_*` values locally. Treat Firebase configuration, Firestore rules, and notification behavior as one change set: validate least-privilege access in `firestore.rules` before deploying.
+Copy `.env.example` to `.env` and populate `VITE_FIREBASE_*` values locally. Deploy the app and `firestore.rules` together. Keep email and FCM tokens in `users/`, never in `publicProfiles/`.

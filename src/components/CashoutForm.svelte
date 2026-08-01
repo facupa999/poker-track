@@ -1,15 +1,29 @@
 <script>
-  import { addCashout } from '../lib/services/cashoutService.js'
+  import { replaceCashouts } from '../lib/services/cashoutService.js'
 
-  let { sessionId, players, addedBy, onDone } = $props()
+  let { sessionId, players, cashouts = [], addedBy, onDone } = $props()
 
   let amounts = $state({})
+
+  $effect(() => {
+    amounts = Object.fromEntries(players.map((p) => {
+      const id = p.userId || p.playerId || p.displayName
+      const amount = cashouts
+        .filter((c) => c.playerId === id)
+        .reduce((sum, c) => sum + c.amount, 0)
+      return [id, amount || '']
+    }))
+  })
+
+  const totalCashouts = $derived(
+    Object.values(amounts).reduce((sum, amount) => sum + (Number(amount) || 0), 0)
+  )
 
   let saving = $state(false)
   let error = $state('')
 
   const allEntered = $derived(players.every((p) => {
-    const id = p.userId || p.displayName
+    const id = p.userId || p.playerId || p.displayName
     return amounts[id] !== undefined && amounts[id] !== ''
   }))
 
@@ -17,13 +31,7 @@
     saving = true
     error = ''
     try {
-      for (const p of players) {
-        const id = p.userId || p.displayName
-        const amount = Number(amounts[id])
-        if (amount > 0) {
-          await addCashout({ sessionId, playerId: id, amount, addedBy })
-        }
-      }
+      await replaceCashouts({ sessionId, players, amounts, addedBy })
       onDone?.()
     } catch {
       error = 'Error al guardar cash-outs'
@@ -41,8 +49,9 @@
   <h3>Cash-outs — Stack final de cada jugador</h3>
   <p class="hint">Ingresá cuánto se lleva cada uno en efectivo</p>
   {#if error}<p class="error">{error}</p>{/if}
+  <p class="hint">Total ingresado: ${totalCashouts.toLocaleString()}</p>
   {#each players as p}
-    {@const id = p.userId || p.displayName}
+    {@const id = p.userId || p.playerId || p.displayName}
     <div class="field">
       <label for="cashout-{id}">{p.displayName}</label>
       <input

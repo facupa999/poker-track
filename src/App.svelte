@@ -3,6 +3,7 @@
   import { onAuthChange } from './lib/auth.js'
   import PwaInstall from './components/PwaInstall.svelte'
   import { registerSW, requestPermission } from './lib/notifications.js'
+  import { onForegroundMessage } from './lib/messaging.js'
   import { initTheme } from './lib/theme.js'
   import Login from './routes/Login.svelte'
   import Register from './routes/Register.svelte'
@@ -23,6 +24,19 @@
       await registerSW()
       requestPermission(u.uid)
     }
+  })
+
+  $effect(() => {
+    if (!user) return
+    return onForegroundMessage((payload) => {
+      const notification = payload.notification
+      if (notification && Notification.permission === 'granted') {
+        new Notification(notification.title, {
+          body: notification.body,
+          icon: '/favicon.svg',
+        })
+      }
+    })
   })
 
   let routes = $derived({

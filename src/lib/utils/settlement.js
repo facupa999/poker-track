@@ -1,11 +1,11 @@
 export function calculateSettlement(players, buyins, cashouts) {
   const totals = {}
   for (const p of players) {
-    totals[p.userId || p.displayName] = 0
+    totals[p.userId || p.playerId || p.displayName] = 0
   }
 
   for (const b of buyins) {
-    if (b.status === 'cancelled') continue
+    if (b.status !== 'confirmed') continue
     totals[b.playerId] = (totals[b.playerId] || 0) + b.amount
   }
 
@@ -16,7 +16,7 @@ export function calculateSettlement(players, buyins, cashouts) {
   const debts = []
   const credits = []
   for (const p of players) {
-    const id = p.userId || p.displayName
+    const id = p.userId || p.playerId || p.displayName
     const net = -totals[id]
     if (net > 0) debts.push({ playerId: id, displayName: p.displayName, net })
     else if (net < 0) credits.push({ playerId: id, displayName: p.displayName, net: -net })

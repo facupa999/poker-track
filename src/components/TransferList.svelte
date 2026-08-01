@@ -1,22 +1,29 @@
 <script>
   import { markAsPaid } from '../lib/services/settlementService.js'
 
-  let { transfers, sessionId } = $props()
+  let { transfers, currentUserId, isAdmin } = $props()
 
   let paidIds = $state(new Set())
+  let error = $state('')
 
   async function handleMark(id) {
     try {
+      error = ''
       await markAsPaid(id)
       paidIds = new Set([...paidIds, id])
     } catch {
-      /* silent — no visual feedback needed for background action */
+      error = 'No se pudo marcar la transferencia como pagada'
     }
+  }
+
+  function canMarkPaid(transfer) {
+    return Boolean(transfer.id) && (isAdmin || transfer.from === currentUserId || transfer.to === currentUserId)
   }
 </script>
 
 <div class="transfer-list">
   <h3>Transferencias sugeridas</h3>
+  {#if error}<p class="error">{error}</p>{/if}
   {#if transfers.length === 0}
     <p class="empty">No hay transferencias necesarias (todos saldados)</p>
   {:else}
@@ -30,7 +37,7 @@
           </span>
           {#if t.status === 'paid' || paidIds.has(t.id)}
             <span class="paid-badge">✓ Pagado</span>
-          {:else}
+          {:else if canMarkPaid(t)}
             <button onclick={() => handleMark(t.id)}>Marcar pagado</button>
           {/if}
         </li>
@@ -49,5 +56,6 @@
   .arrow { display: flex; align-items: center; gap: 0.5rem; font-size: 0.95rem; flex-wrap: wrap; }
   .amt { color: var(--accent); font-weight: 700; }
   .paid-badge { color: var(--success); font-weight: 600; font-size: 0.85rem; }
+  .error { color: var(--danger); font-size: 0.85rem; margin-bottom: 0.75rem; }
   button { padding: 0.45rem 0.9rem; background: var(--primary); color: white; border: none; border-radius: var(--radius-sm); cursor: pointer; font-size: 0.85rem; font-weight: 600; }
 </style>

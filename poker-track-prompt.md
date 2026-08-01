@@ -215,3 +215,16 @@ settlements/{settlementId}
 - Estadísticas por jugador (histórico de ganancias/pérdidas)
 - Exportación de resultados
 - Tema oscuro
+
+## 10. Estado de implementación — 01/08/2026
+
+Las siguientes decisiones ya están aplicadas al código y prevalecen sobre el texto histórico de este prompt:
+
+- `users/{userId}` es privado e incluye email y token FCM. El selector usa `publicProfiles/{userId}`, limitado a `displayName`.
+- Los invitados guardan un `playerId` único además de su nombre; por eso dos invitados con el mismo nombre se liquidan por separado.
+- Solo el admin crea buy-ins y cash-outs. El jugador registrado solo puede confirmar o rechazar su propia compra pendiente.
+- Las compras rechazadas y canceladas no integran el pozo ni la liquidación.
+- Los cash-outs se reemplazan atómicamente mientras la sesión está activa y se pueden editar antes de cerrar.
+- El cierre valida que no haya compras pendientes y que el total de cash-outs coincida con el pozo confirmado; luego guarda settlements y cierra la sesión en una única transacción.
+- Tras el cierre no se admiten cambios en buy-ins ni cash-outs. Un settlement solo puede marcarse pagado por admin, pagador o receptor.
+- FCM muestra mensajes tanto en segundo plano como con la app abierta.

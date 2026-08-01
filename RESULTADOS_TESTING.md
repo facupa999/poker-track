@@ -240,4 +240,22 @@ Todos los fixes fueron deployados exitosamente con:
 - `firebase deploy --only firestore:rules`
 - `npm run deploy` (hosting + functions)
 
-**Nota**: El CDN de Firebase Hosting puede tardar algunos minutos en propagar los cambios de JS. Los usuarios existentes registrados antes del fix necesitan un documento manual en la colección `users`.
+**Nota histórica**: El CDN de Firebase Hosting puede tardar algunos minutos en propagar los cambios de JS. Con la actualización de 01/08/2026, los usuarios existentes generan su `publicProfiles/{userId}` al iniciar sesión; no requieren edición manual de `users`.
+
+---
+
+## Actualización de integridad y privacidad — 01/08/2026
+
+Estado: **implementado localmente; pendiente de pruebas manuales y despliegue**.
+
+| Área | Cambio aplicado | Verificación pendiente |
+|---|---|---|
+| Reglas Firestore | Datos privados del usuario restringidos al propietario; perfiles públicos separados; sólo admin modifica movimientos activos | Probar con admin, participante y tercero |
+| Cierre | Transacción única con validación de compras pendientes y de igualdad entre pozo y cash-outs | Doble click, error de total y reintento |
+| Cash-outs | Reemplazo atómico y edición previa al cierre | Confirmar que no se duplican registros |
+| Invitados | ID único por invitado aunque repitan nombre | Cargar dos invitados con el mismo nombre |
+| Liquidación | Compras rechazadas excluidas de pozo, CSV y estadísticas | Rechazar una compra y cerrar |
+| Pagos | Sólo admin, pagador o receptor pueden marcar una transferencia | Abrir como tercero e involucrados |
+| FCM | Mensajes mostrados con la app en primer plano | Probar con permiso concedido |
+
+Validación técnica ejecutada: `npm.cmd run build` ✅. El emulador de Firestore no pudo iniciarse porque falta Java en el entorno local.

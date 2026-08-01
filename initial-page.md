@@ -1,11 +1,10 @@
-- generic [ref=e6]:
-  - heading "Poker Track" [level=1] [ref=e7]
-  - paragraph [ref=e8]: Ingresá a tu cuenta
-  - generic [ref=e9]:
-    - textbox "Email" [ref=e10]: facundo.pazabella99@gmail.com
-    - textbox "Contraseña" [ref=e11]: "@PTfpa591@"
-    - button "Ingresar" [ref=e12] [cursor=pointer]
-    - generic [ref=e13]: o
-    - button "Ingresar con Google" [ref=e14] [cursor=pointer]
-    - link "¿No tenés cuenta? Registrate" [ref=e15] [cursor=pointer]:
-      - /url: "#/register"
+# Pantalla inicial
+
+Referencia sanitizada de la pantalla de login. No guardar credenciales, emails personales ni datos de sesión en este archivo.
+
+- Título: **Poker Track**
+- Texto: “Ingresá a tu cuenta”
+- Campos: Email y Contraseña
+- Acciones: **Ingresar**, **Ingresar con Google** y enlace a **Registrate**
+
+La autenticación sincroniza un perfil público mínimo (`displayName`) para el selector de jugadores. El email y el token de notificaciones permanecen privados en `users/{userId}`.

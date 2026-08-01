@@ -5,8 +5,8 @@
 
   let rows = $derived(
     players.map((p) => {
-      const playerBuyins = buyins.filter((b) => b.playerId === (p.userId || p.displayName))
-      const total = playerBuyins.reduce((s, b) => s + (b.status !== 'cancelled' ? b.amount : 0), 0)
+      const playerBuyins = buyins.filter((b) => b.playerId === (p.userId || p.playerId || p.displayName))
+      const total = playerBuyins.reduce((s, b) => s + (b.status === 'confirmed' ? b.amount : 0), 0)
       const pending = playerBuyins.filter((b) => b.status === 'pending')
       return { ...p, buyins: playerBuyins, total, pending }
     })

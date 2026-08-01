@@ -88,7 +88,7 @@
 
 {#if showModal}
   <div class="overlay" role="presentation" onclick={() => showModal = false} onkeydown={(e) => e.key === 'Escape' && (showModal = false)}>
-    <div class="modal" role="dialog" aria-modal="true" onclick={(e) => e.stopPropagation()} onkeydown={() => {}}>
+    <div class="modal" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={() => {}}>
       <h2>Nueva partida</h2>
       <input type="text" bind:value={sessionName} placeholder="Nombre de la partida (opcional)" />
       <PlayerSelector bind:selectedPlayers />

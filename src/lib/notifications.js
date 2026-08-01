@@ -1,4 +1,5 @@
 import { doc, updateDoc } from 'firebase/firestore'
+import { getToken } from 'firebase/messaging'
 import { db, messaging } from './firebase.js'
 
 export async function requestPermission(userId) {
@@ -10,7 +11,6 @@ export async function requestPermission(userId) {
   if (permission !== 'granted') return null
 
   try {
-    const { getToken } = await import('firebase/messaging')
     const vapidKey = import.meta.env.VITE_FIREBASE_VAPID_KEY
     const token = await getToken(messaging, vapidKey ? { vapidKey } : undefined)
     if (token) {

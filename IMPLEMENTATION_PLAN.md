@@ -99,7 +99,8 @@ poker-track/
 | Colección | Documento | Campos clave |
 |---|---|---|
 | `users` | `{userId}` | `email`, `displayName`, `fcmToken` |
-| `sessions` | `{sessionId}` | `name`, `status`, `createdBy`, `players[]`, `totalPot` |
+| `publicProfiles` | `{userId}` | `displayName` solamente; fuente del selector de jugadores |
+| `sessions` | `{sessionId}` | `name`, `status`, `createdBy`, `players[]`, `playerIds[]`, `playerKeys[]`, `totalPot` |
 | `buyins` | `{buyinId}` | `sessionId`, `playerId`, `amount`, `status`, `addedBy` |
 | `cashouts` | `{cashoutId}` | `sessionId`, `playerId`, `amount`, `addedBy` |
 | `settlements` | `{settlementId}` | `sessionId`, `fromPlayerId`, `toPlayerId`, `amount`, `status` |
@@ -109,7 +110,20 @@ poker-track/
 - Solo el admin (creador de la sesión) puede agregar/quitar compras e ingresar cash-outs
 - No se puede eliminar una compra ya confirmada (solo anular con motivo)
 - No se puede cerrar una sesión con compras pendientes de confirmar
+- El cierre es una transacción: exige que cash-outs y compras confirmadas sumen el mismo pozo y crea una sola liquidación
+- Buy-ins, cash-outs y settlements no se pueden alterar una vez cerrada la sesión
 - Las compras de jugadores invitados se confirman automáticamente
+- Cada invitado recibe un identificador único, incluso si comparte nombre con otro invitado
+- Un pago lo puede marcar el admin, el pagador o el receptor; terceros solo lo consultan
 - Los roles son por sesión — no hay super-admin global
 - Un jugador registrado puede estar en múltiples sesiones activas simultáneas
 - 1 peso = 1 ficha, las fichas no se trackean en el app
+
+## Actualización de integridad y privacidad — 01/08/2026
+
+- `users` pasó a ser privado para su propietario. El selector consulta `publicProfiles`, que solo contiene `displayName`.
+- Al registrarse o iniciar sesión se sincroniza el perfil público. Usuarios preexistentes aparecen en el selector después de iniciar sesión una vez.
+- Los cash-outs se reemplazan en un batch atómico y se pueden editar antes del cierre.
+- Compras rechazadas no forman parte del pozo, estadísticas, CSV ni liquidación.
+- Las notificaciones FCM ahora también se muestran con la app en primer plano.
+- Antes de desplegar, publicar conjuntamente hosting y `firestore.rules`; no se debe desplegar uno sin el otro.

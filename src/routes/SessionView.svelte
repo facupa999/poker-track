@@ -1,9 +1,9 @@
 <script>
   import { push } from 'svelte-spa-router'
-  import { getSession, closeSession } from '../lib/services/sessionService.js'
+  import { getSession } from '../lib/services/sessionService.js'
   import { listenBuyins } from '../lib/services/buyinService.js'
   import { getCashouts } from '../lib/services/cashoutService.js'
-  import { calculateTransfers, saveSettlements, getSettlements } from '../lib/services/settlementService.js'
+  import { calculateTransfers, finalizeSession, getSettlements } from '../lib/services/settlementService.js'
   import { auth } from '../lib/auth.js'
   import BuyinForm from '../components/BuyinForm.svelte'
   import PlayerTable from '../components/PlayerTable.svelte'
@@ -21,6 +21,8 @@
   let loadError = $state('')
   let phase = $state('active')
   let unsubscribe = $state(null)
+  let finalizing = $state(false)
+  let finalizeError = $state('')
 
   let isAdmin = $derived(session && auth.currentUser && session.createdBy === auth.currentUser.uid)
   let isParticipant = $derived(session && auth.currentUser &&
@@ -78,10 +80,17 @@
   }
 
   async function handleFinalize() {
-    await saveSettlements(params.id, transfers)
-    await closeSession(params.id)
-    const settData = await getSettlements(params.id)
-    settlements = settData
+    finalizing = true
+    finalizeError = ''
+    try {
+      await finalizeSession(params.id)
+      session = { ...session, status: 'closed' }
+      settlements = await getSettlements(params.id)
+    } catch (error) {
+      finalizeError = error.message || 'No se pudo cerrar la sesiÃ³n'
+    } finally {
+      finalizing = false
+    }
   }
 
   function canClose() {
@@ -138,6 +147,7 @@
         <CashoutForm
           sessionId={session.id}
           players={session.players}
+          {cashouts}
           addedBy={auth.currentUser.uid}
           onDone={handleCashoutsDone}
         />
@@ -147,12 +157,17 @@
       {#if phase === 'settlement'}
         <TransferList
           transfers={transfersWithStatus}
-          sessionId={session.id}
+          currentUserId={auth.currentUser.uid}
+          {isAdmin}
         />
         {#if isAdmin && session.status === 'active'}
-          <button class="close-btn" onclick={handleFinalize}>
-            Cerrar sesión
-          </button>
+          {#if finalizeError}<p class="warning">{finalizeError}</p>{/if}
+          <div class="actions">
+            <button class="secondary" onclick={() => phase = 'cashout'} disabled={finalizing}>Editar cash-outs</button>
+            <button class="close-btn" onclick={handleFinalize} disabled={finalizing}>
+              {finalizing ? 'Cerrando...' : 'Cerrar sesión'}
+            </button>
+          </div>
         {/if}
       {/if}
     {/if}
