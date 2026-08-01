@@ -12,6 +12,13 @@
   </head>
   <body>
     <div id="app"></div>
+    <script>
+      window.__deferredPrompt = null
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault()
+        window.__deferredPrompt = e
+      })
+    </script>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

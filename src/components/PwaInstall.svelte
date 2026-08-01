@@ -1,16 +1,5 @@
-<script module>
-  let deferredPrompt = null
-  let promptFired = false
-
-  window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault()
-    deferredPrompt = e
-    promptFired = true
-  })
-</script>
-
 <script>
-  let showInstall = $state(false)
+  let deferredPrompt = $state(null)
   let isIOS = $state(/iPad|iPhone|iPod/.test(navigator.userAgent))
   let isStandalone = $state(
     window.matchMedia('(display-mode: standalone)').matches ||
@@ -18,22 +7,26 @@
   )
 
   $effect(() => {
-    showInstall = promptFired && !!deferredPrompt
+    if (window.__deferredPrompt) {
+      deferredPrompt = window.__deferredPrompt
+      return
+    }
+    const handler = (e) => { e.preventDefault(); deferredPrompt = e }
+    window.addEventListener('beforeinstallprompt', handler)
+    return () => window.removeEventListener('beforeinstallprompt', handler)
   })
 
   async function install() {
     if (!deferredPrompt) return
     deferredPrompt.prompt()
     const result = await deferredPrompt.userChoice
-    if (result.outcome === 'accepted') showInstall = false
     deferredPrompt = null
-    promptFired = false
   }
 </script>
 
 {#if !isStandalone}
   <div class="pwa-banner">
-    {#if showInstall}
+    {#if deferredPrompt}
       <button class="install-btn" onclick={install}>Instalar app</button>
     {:else if isIOS}
       <p class="ios-hint">Compartir → Agregar a pantalla de inicio</p>
