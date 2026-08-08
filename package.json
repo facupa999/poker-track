@@ -6,13 +6,22 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "check": "npm run check:project && npm run check:svelte && npm run test && npm run test:rules && npm run check:security && npm run build",
+    "check:project": "node scripts/check-project.mjs",
+    "check:security": "npm audit --audit-level=high && npm --prefix functions audit --audit-level=high",
+    "check:svelte": "svelte-check --no-tsconfig --diagnostic-sources \"svelte,css\" --fail-on-warnings --threshold warning",
+    "test": "vitest run src",
+    "test:rules": "firebase emulators:exec --only firestore,storage \"vitest run tests\"",
     "preview": "vite preview",
-    "deploy": "vite build && firebase deploy"
+    "deploy": "npm run check && firebase deploy"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1",
     "@sveltejs/vite-plugin-svelte": "^7.1.2",
     "svelte": "^5.56.4",
-    "vite": "^8.1.1"
+    "svelte-check": "^4.7.5",
+    "vite": "^8.1.1",
+    "vitest": "^4.1.10"
   },
   "dependencies": {
     "firebase": "^11.6.0",

@@ -1,55 +1,186 @@
-import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore'
+import { onCall, HttpsError } from 'firebase-functions/v2/https'
+import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore'
 import { getMessaging } from 'firebase-admin/messaging'
 import { initializeApp } from 'firebase-admin/app'
-import { getFirestore } from 'firebase-admin/firestore'
+import { FieldValue, getFirestore } from 'firebase-admin/firestore'
 
 initializeApp()
 
 const messaging = getMessaging()
 const db = getFirestore()
 
-export const notifyBuyin = onDocumentCreated('buyins/{buyinId}', async (event) => {
+function playerKey(player) {
+  return player.userId || player.playerId || player.displayName
+}
+
+function calculateTransfers(players, buyins, cashouts) {
+  const totals = Object.fromEntries(players.map((player) => [playerKey(player), 0]))
+
+  for (const buyin of buyins) {
+    if (buyin.status === 'confirmed') totals[buyin.playerId] = (totals[buyin.playerId] || 0) + buyin.amount
+  }
+  for (const cashout of cashouts) {
+    totals[cashout.playerId] = (totals[cashout.playerId] || 0) - cashout.amount
+  }
+
+  const debts = []
+  const credits = []
+  for (const player of players) {
+    const net = -totals[playerKey(player)]
+    if (net > 0) debts.push({ playerId: playerKey(player), displayName: player.displayName, net })
+    if (net < 0) credits.push({ playerId: playerKey(player), displayName: player.displayName, net: -net })
+  }
+  debts.sort((a, b) => b.net - a.net)
+  credits.sort((a, b) => b.net - a.net)
+
+  const transfers = []
+  let debtor = 0
+  let creditor = 0
+  while (debtor < debts.length && creditor < credits.length) {
+    const amount = Math.min(debts[debtor].net, credits[creditor].net)
+    transfers.push({
+      from: debts[debtor].playerId,
+      to: credits[creditor].playerId,
+      amount,
+    })
+    debts[debtor].net -= amount
+    credits[creditor].net -= amount
+    if (debts[debtor].net === 0) debtor++
+    if (credits[creditor].net === 0) creditor++
+  }
+  return transfers
+}
+
+async function notifyUser(userId, notification, data) {
+  const user = (await db.collection('users').doc(userId).get()).data()
+  if (!user?.fcmToken) return
+  try {
+    await messaging.send({ token: user.fcmToken, notification, data })
+  } catch (error) {
+    console.warn(`No se pudo enviar una notificación a ${userId}`, error)
+  }
+}
+
+export const notifySessionInvite = onDocumentCreated('sessions/{sessionId}', async (event) => {
+  const session = event.data.data()
+  const recipients = (session.playerIds || []).filter((userId) => userId !== session.createdBy)
+  await Promise.all(recipients.map((userId) => notifyUser(userId, {
+    title: 'Te agregaron a una partida',
+    body: `Partida: ${session.name || 'Partida sin nombre'}`,
+  }, { sessionId: event.params.sessionId, type: 'session-invite' })))
+})
+
+export const notifyBuyinRequest = onDocumentCreated('buyins/{buyinId}', async (event) => {
   const buyin = event.data.data()
   if (buyin.status !== 'pending') return
 
-  const session = await db.collection('sessions').doc(buyin.sessionId).get()
-  const sessionData = session.data()
-  if (!sessionData) return
+  const sessionSnap = await db.collection('sessions').doc(buyin.sessionId).get()
+  const session = sessionSnap.data()
+  if (!session) return
 
-  const player = sessionData.players.find((p) => p.userId === buyin.playerId)
-  if (!player || !player.userId) return
+  await notifyUser(session.createdBy, {
+    title: `Compra pendiente en ${session.name || 'partida de poker'}`,
+    body: `${buyin.playerDisplayName} solicitó $${buyin.amount.toLocaleString('es-AR')} ARS`,
+  }, { sessionId: buyin.sessionId, buyinId: event.params.buyinId, type: 'buyin-request' })
+})
 
-  const userDoc = await db.collection('users').doc(player.userId).get()
-  const user = userDoc.data()
-  if (!user?.fcmToken) return
+export const notifyBuyinResolution = onDocumentUpdated('buyins/{buyinId}', async (event) => {
+  const before = event.data.before.data()
+  const after = event.data.after.data()
+  if (before.status !== 'pending' || !['confirmed', 'rejected'].includes(after.status)) return
 
-  await messaging.send({
-    token: user.fcmToken,
-    notification: {
-      title: `Compra pendiente en ${sessionData.name || 'partida de poker'}`,
-      body: `$${buyin.amount} ARS - Confirmala en la app`,
-    },
+  const sessionSnap = await db.collection('sessions').doc(after.sessionId).get()
+  const session = sessionSnap.data()
+  if (!session || !session.playerIds?.includes(after.playerId)) return
+
+  const accepted = after.status === 'confirmed'
+  await notifyUser(after.playerId, {
+    title: accepted ? 'Compra confirmada' : 'Compra rechazada',
+    body: accepted
+      ? `El admin confirmó tu compra de $${after.amount.toLocaleString('es-AR')} ARS`
+      : `El admin rechazó tu compra de $${after.amount.toLocaleString('es-AR')} ARS`,
+  }, { sessionId: after.sessionId, buyinId: event.params.buyinId, type: `buyin-${after.status}` })
+})
+
+export const syncTotalPot = onDocumentWritten('buyins/{buyinId}', async (event) => {
+  const after = event.data.after.exists ? event.data.after.data() : null
+  const before = event.data.before.exists ? event.data.before.data() : null
+  const sessionId = after?.sessionId || before?.sessionId
+  if (!sessionId) return
+
+  const sessionRef = db.collection('sessions').doc(sessionId)
+  const buyinsQuery = db.collection('buyins').where('sessionId', '==', sessionId)
+  await db.runTransaction(async (transaction) => {
+    const [sessionSnap, buyinsSnap] = await Promise.all([
+      transaction.get(sessionRef),
+      transaction.get(buyinsQuery),
+    ])
+    if (!sessionSnap.exists) return
+    const totalPot = buyinsSnap.docs
+      .map((doc) => doc.data())
+      .filter((buyin) => buyin.status === 'confirmed')
+      .reduce((sum, buyin) => sum + buyin.amount, 0)
+    if (sessionSnap.data().totalPot !== totalPot) transaction.update(sessionRef, { totalPot })
   })
 })
 
-export const notifyRejected = onDocumentUpdated('buyins/{buyinId}', async (event) => {
-  const before = event.data.before.data()
-  const after = event.data.after.data()
-  if (before.status !== 'pending' || after.status !== 'rejected') return
+export const finalizeSession = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Tenés que iniciar sesión')
+  const sessionId = request.data?.sessionId
+  if (typeof sessionId !== 'string' || !sessionId) {
+    throw new HttpsError('invalid-argument', 'Falta el identificador de sesión')
+  }
 
-  const session = await db.collection('sessions').doc(after.sessionId).get()
-  const sessionData = session.data()
-  if (!sessionData) return
+  const sessionRef = db.collection('sessions').doc(sessionId)
+  const buyinsQuery = db.collection('buyins').where('sessionId', '==', sessionId)
+  const cashoutsQuery = db.collection('cashouts').where('sessionId', '==', sessionId)
 
-  const adminDoc = await db.collection('users').doc(sessionData.createdBy).get()
-  const admin = adminDoc.data()
-  if (!admin?.fcmToken) return
+  return db.runTransaction(async (transaction) => {
+    const [sessionSnap, buyinsSnap, cashoutsSnap] = await Promise.all([
+      transaction.get(sessionRef),
+      transaction.get(buyinsQuery),
+      transaction.get(cashoutsQuery),
+    ])
+    if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
+    const session = sessionSnap.data()
+    if (session.createdBy !== request.auth.uid) {
+      throw new HttpsError('permission-denied', 'Solo el admin puede cerrar la partida')
+    }
+    if (session.status !== 'active') {
+      throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
+    }
 
-  await messaging.send({
-    token: admin.fcmToken,
-    notification: {
-      title: 'Compra rechazada',
-      body: `${after.playerDisplayName} rechazó una compra de $${after.amount}`,
-    },
+    const buyins = buyinsSnap.docs.map((item) => item.data())
+    const cashouts = cashoutsSnap.docs.map((item) => item.data())
+    if (buyins.some((buyin) => buyin.status === 'pending')) {
+      throw new HttpsError('failed-precondition', 'Hay compras pendientes de confirmar')
+    }
+
+    const confirmedBuyins = buyins
+      .filter((buyin) => buyin.status === 'confirmed')
+      .reduce((sum, buyin) => sum + buyin.amount, 0)
+    const totalCashouts = cashouts.reduce((sum, cashout) => sum + cashout.amount, 0)
+    if (confirmedBuyins !== totalCashouts) {
+      throw new HttpsError('failed-precondition', 'El total de cash-outs debe coincidir con el pozo confirmado')
+    }
+
+    const transfers = calculateTransfers(session.players, buyins, cashouts)
+    for (const transfer of transfers) {
+      transaction.set(db.collection('settlements').doc(), {
+        sessionId,
+        fromPlayerId: transfer.from,
+        toPlayerId: transfer.to,
+        amount: transfer.amount,
+        status: 'pending',
+        createdAt: FieldValue.serverTimestamp(),
+      })
+    }
+    transaction.update(sessionRef, {
+      status: 'closed',
+      closedAt: FieldValue.serverTimestamp(),
+      totalPot: confirmedBuyins,
+    })
+
+    return { transfers }
   })
 })

@@ -4,12 +4,13 @@
 
 This is a Svelte 5 SPA built with Vite and Firebase.
 
-- `src/routes/` contains routed screens such as `Dashboard.svelte` and `SessionView.svelte`.
+- `src/routes/` contains routed screens such as `Dashboard.svelte`, `SessionView.svelte`, and `Profile.svelte`.
 - `src/components/` contains reusable UI components.
 - `src/lib/` holds Firebase integration, services, and utilities. Put Firestore access in `src/lib/services/` and calculations in `src/lib/utils/`. User data is in `users/`; the player picker uses `publicProfiles/`.
 - `src/app.css` defines global styling and `src/App.svelte` owns the router and app-wide behavior.
 - `functions/index.js` contains Firebase Cloud Functions.
-- `public/` contains PWA and static assets. Firebase security and deployment configuration lives in `firestore.rules`, `firestore.indexes.json`, and `firebase.json`.
+- `public/` contains PWA and static assets. Firebase security and deployment configuration lives in `firestore.rules`, `storage.rules`, `firestore.indexes.json`, and `firebase.json`.
+- `tests/` contains Firestore Rules tests; utility tests live beside their source as `*.test.js`.
 
 ## Build, Test, and Development Commands
 
@@ -18,6 +19,8 @@ Run commands from the repository root:
 - `npm install` installs web-app dependencies.
 - `npm run dev` starts the Vite development server.
 - `npm run build` creates the production bundle in `dist/`.
+- `npm run test` runs unit tests with Vitest.
+- `npm run test:rules` runs Firestore Rules tests through the Firebase Emulator.
 - `npm run preview` serves the built bundle locally for a production-like check.
 - `npm run deploy` builds the app and deploys Firebase hosting/configuration.
 - `cd functions; npm install` installs Cloud Functions dependencies.
@@ -29,7 +32,7 @@ Use ES modules, two-space indentation, single quotes, and no unnecessary semicol
 
 ## Testing Guidelines
 
-There is no automated test runner configured. Before submitting changes, run `npm run build` and follow relevant manual cases in `TESTING.md`, especially authentication, session lifecycle, settlement calculations, responsive layouts, and notifications. For utility logic, cover normal, zero-value, cancelled, and multi-player cases manually. Add automated tests only with the required runner and script.
+Run `npm run test` and `npm run build` before submitting changes. Run `npm run test:rules` after changing Firestore Rules, roles, or write flows. Follow the remaining relevant manual cases in `TESTING.md`, especially authentication, session lifecycle, profile photos, notifications, and responsive layouts.
 
 ## Commit & Pull Request Guidelines
 
@@ -37,4 +40,4 @@ Use short, imperative commit subjects in the existing style, for example `fix PW
 
 ## Security & Configuration
 
-Copy `.env.example` to `.env` and populate `VITE_FIREBASE_*` values locally. Deploy the app and `firestore.rules` together. Keep email and FCM tokens in `users/`, never in `publicProfiles/`.
+Copy `.env.example` to `.env` and populate `VITE_FIREBASE_*` values locally. Deploy Hosting, Functions, Firestore Rules, and Storage Rules together when a change spans them. Keep email, FCM tokens, and profile photo URLs in `users/`, never in `publicProfiles/`. Never commit `functions/service-account.json`; use it only to run the active-session migration.

@@ -71,4 +71,22 @@ export async function logout() {
   await signOut(auth)
 }
 
+export async function getPrivateProfile(userId) {
+  const snap = await getDoc(doc(db, 'users', userId))
+  return snap.exists() ? snap.data() : null
+}
+
+export async function saveProfile({ displayName, photoURL }) {
+  const user = auth.currentUser
+  if (!user) throw new Error('Tenés que iniciar sesión')
+  const name = displayName.trim()
+  if (!name || name.length > 80) throw new Error('El nombre debe tener entre 1 y 80 caracteres')
+
+  await updateProfile(user, { displayName: name, photoURL: photoURL || null })
+  await Promise.all([
+    setDoc(doc(db, 'users', user.uid), { displayName: name, photoURL: photoURL || null }, { merge: true }),
+    setDoc(doc(db, 'publicProfiles', user.uid), { displayName: name }),
+  ])
+}
+
 export { auth }

@@ -13,18 +13,44 @@ import {
 
 const col = collection(db, 'buyins')
 
-export async function addBuyin({ sessionId, playerId, playerDisplayName, amount, addedBy }) {
-  const isGuest = !playerId
+function validAmount(amount) {
+  return Number.isSafeInteger(amount) && amount > 0
+}
+
+async function createBuyin({ sessionId, playerId, playerDisplayName, amount, addedBy, status }) {
+  if (!validAmount(amount)) throw new Error('El monto debe ser un número entero mayor a cero')
   await addDoc(col, {
     sessionId,
     playerId,
     playerDisplayName,
     amount,
     createdAt: serverTimestamp(),
-    status: isGuest ? 'confirmed' : 'pending',
-    confirmedAt: isGuest ? serverTimestamp() : null,
+    status,
+    confirmedAt: status === 'confirmed' ? serverTimestamp() : null,
     addedBy,
     cancelReason: null,
+  })
+}
+
+export function createPlayerBuyin({ sessionId, playerId, playerDisplayName, amount, isAdmin }) {
+  return createBuyin({
+    sessionId,
+    playerId,
+    playerDisplayName,
+    amount,
+    addedBy: playerId,
+    status: isAdmin ? 'confirmed' : 'pending',
+  })
+}
+
+export function createGuestBuyin({ sessionId, playerId, playerDisplayName, amount, adminId }) {
+  return createBuyin({
+    sessionId,
+    playerId,
+    playerDisplayName,
+    amount,
+    addedBy: adminId,
+    status: 'confirmed',
   })
 }
 

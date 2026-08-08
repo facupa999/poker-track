@@ -1,23 +1,23 @@
 <script>
   import { push } from 'svelte-spa-router'
   import { auth } from '../lib/auth.js'
-  import { getHistory } from '../lib/services/sessionService.js'
+  import { listenHistory } from '../lib/services/sessionService.js'
 
   let sessions = $state([])
   let loading = $state(true)
   let loadError = $state('')
 
-  $effect(() => { load() })
-
-  async function load() {
+  $effect(() => {
     loading = true
     loadError = ''
-    try {
-      sessions = await getHistory(auth.currentUser.uid)
-    } catch {
-      loadError = 'Error al cargar el historial'
-    } finally { loading = false }
-  }
+    return listenHistory(auth.currentUser.uid, (data) => {
+      sessions = data
+      loading = false
+    }, (cause) => {
+      loading = false
+      loadError = cause.message || 'No se pudo cargar el historial'
+    })
+  })
 </script>
 
 <div class="layout">

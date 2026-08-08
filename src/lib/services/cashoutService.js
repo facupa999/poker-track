@@ -6,6 +6,7 @@ import {
   query,
   where,
   orderBy,
+  onSnapshot,
   serverTimestamp,
   writeBatch,
 } from 'firebase/firestore'
@@ -42,4 +43,11 @@ export async function getCashouts(sessionId) {
   const q = query(col, where('sessionId', '==', sessionId), orderBy('createdAt', 'asc'))
   const snap = await getDocs(q)
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+}
+
+export function listenCashouts(sessionId, callback) {
+  const q = query(col, where('sessionId', '==', sessionId), orderBy('createdAt', 'asc'))
+  return onSnapshot(q, (snap) => {
+    callback(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
+  })
 }

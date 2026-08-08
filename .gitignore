@@ -1,7 +1,10 @@
 node_modules
 dist
+.firebase/
 .env
 .env.local
+functions/service-account.json
 *.log
+firestore-debug.log
 .DS_Store
 .vscode/settings.json

@@ -13,9 +13,21 @@
   )
 
   let totalPot = $derived(rows.reduce((s, r) => s + r.total, 0))
+  let actionError = $state('')
+
+  async function resolveBuyin(buyin, action) {
+    actionError = ''
+    try {
+      if (action === 'confirm') await confirmBuyin(buyin.id)
+      else await rejectBuyin(buyin.id)
+    } catch {
+      actionError = 'No se pudo actualizar la compra. Intentá de nuevo.'
+    }
+  }
 </script>
 
 <div class="player-cards">
+  {#if actionError}<p class="action-error">{actionError}</p>{/if}
   {#each rows as row}
     <div class="player-card">
       <div class="card-header">
@@ -59,6 +71,20 @@
       {/each}
     </div>
   {/if}
+      {#if isAdmin && row.pending.length > 0}
+        <div class="admin-pending">
+          <span>Solicitudes pendientes</span>
+          {#each row.pending as buyin}
+            <div class="pending-item">
+              <span class="pending-amount">${buyin.amount.toLocaleString()}</span>
+              <span class="pending-actions">
+                <button class="btn-confirm" onclick={() => resolveBuyin(buyin, 'confirm')}>✓ Confirmar</button>
+                <button class="btn-reject" onclick={() => resolveBuyin(buyin, 'reject')}>✗ Rechazar</button>
+              </span>
+            </div>
+          {/each}
+        </div>
+      {/if}
     </div>
   {/each}
 
@@ -67,24 +93,6 @@
     <strong>${totalPot.toLocaleString()}</strong>
   </div>
 </div>
-
-{#if !isAdmin}
-  {@const myRow = rows.find((r) => r.userId === currentUserId)}
-  {#if myRow?.pending.length}
-    <div class="confirm-section">
-      <h3>Tus compras pendientes</h3>
-      {#each myRow.buyins.filter((b) => b.status === 'pending') as buyin}
-        <div class="pending-item">
-          <span class="pending-amount">${buyin.amount.toLocaleString()}</span>
-          <span class="pending-actions">
-            <button class="btn-confirm" onclick={async () => { try { await confirmBuyin(buyin.id) } catch {} }}>✓ Confirmar</button>
-            <button class="btn-reject" onclick={async () => { try { await rejectBuyin(buyin.id) } catch {} }}>✗ Rechazar</button>
-          </span>
-        </div>
-      {/each}
-    </div>
-  {/if}
-{/if}
 
 <style>
   .player-cards { display: flex; flex-direction: column; gap: 0.5rem; }
@@ -116,7 +124,7 @@
   .badge {
     font-size: 0.65rem;
     color: var(--text-secondary);
-    background: #f3f4f6;
+    background: var(--surface-alt);
     padding: 0.1rem 0.35rem;
     border-radius: 4px;
   }
@@ -184,18 +192,7 @@
 
   .pot-row strong { font-size: 1.15rem; }
 
-  .confirm-section {
-    margin-top: 0.5rem;
-    padding: 1rem;
-    background: var(--surface);
-    border-radius: var(--radius);
-    box-shadow: var(--shadow-sm);
-  }
-
-  .confirm-section h3 {
-    margin: 0 0 0.75rem;
-    font-size: 1rem;
-  }
+  .admin-pending { display: flex; flex-direction: column; gap: 0.4rem; color: var(--text-secondary); font-size: 0.85rem; }
 
   .pending-item {
     display: flex;
@@ -227,4 +224,5 @@
 
   .btn-confirm { background: var(--success); color: white; }
   .btn-reject { background: var(--danger); color: white; }
+  .action-error { color: var(--danger); background: var(--danger-bg); padding: 0.6rem; border-radius: var(--radius-sm); font-size: 0.85rem; }
 </style>

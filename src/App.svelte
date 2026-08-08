@@ -11,6 +11,7 @@
   import SessionView from './routes/SessionView.svelte'
   import History from './routes/History.svelte'
   import Stats from './routes/Stats.svelte'
+  import Profile from './routes/Profile.svelte'
 
   let user = $state(null)
   let loading = $state(true)
@@ -47,6 +48,7 @@
     '/session/:id': user ? SessionView : Login,
     '/history': user ? History : Login,
     '/stats': user ? Stats : Login,
+    '/profile': user ? Profile : Login,
   })
 </script>
 

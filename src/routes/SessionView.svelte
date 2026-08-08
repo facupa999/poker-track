@@ -1,9 +1,9 @@
 <script>
   import { push } from 'svelte-spa-router'
-  import { getSession } from '../lib/services/sessionService.js'
+  import { listenSession } from '../lib/services/sessionService.js'
   import { listenBuyins } from '../lib/services/buyinService.js'
-  import { getCashouts } from '../lib/services/cashoutService.js'
-  import { calculateTransfers, finalizeSession, getSettlements } from '../lib/services/settlementService.js'
+  import { listenCashouts } from '../lib/services/cashoutService.js'
+  import { calculateTransfers, finalizeSession, listenSettlements } from '../lib/services/settlementService.js'
   import { auth } from '../lib/auth.js'
   import BuyinForm from '../components/BuyinForm.svelte'
   import PlayerTable from '../components/PlayerTable.svelte'
@@ -20,13 +20,15 @@
   let loading = $state(true)
   let loadError = $state('')
   let phase = $state('active')
-  let unsubscribe = $state(null)
+  let unsubscribers = []
   let finalizing = $state(false)
   let finalizeError = $state('')
 
   let isAdmin = $derived(session && auth.currentUser && session.createdBy === auth.currentUser.uid)
   let isParticipant = $derived(session && auth.currentUser &&
     session.players.some((p) => p.userId === auth.currentUser.uid))
+  let currentPlayer = $derived(session?.players.find((p) => p.userId === auth.currentUser?.uid) || null)
+  let guestPlayers = $derived(session?.players.filter((p) => !p.userId) || [])
 
   let transfers = $derived(calculateTransfers(session?.players || [], buyins, cashouts))
 
@@ -44,38 +46,33 @@
 
   $effect(() => {
     load()
-    return () => { if (unsubscribe) unsubscribe() }
+    return () => {
+      unsubscribers.forEach((unsubscribe) => unsubscribe())
+      unsubscribers = []
+    }
   })
 
-  async function load() {
+  function load() {
     loading = true
     loadError = ''
     try {
-      const s = await getSession(params.id)
-      session = s
-      if (s) {
-        const cashData = await getCashouts(params.id)
-        cashouts = cashData
-        unsubscribe = listenBuyins(params.id, (data) => {
-          buyins = data
-        })
-        if (s.status === 'closed') {
-          phase = 'settlement'
-          const settData = await getSettlements(params.id)
-          settlements = settData
-        } else {
-          phase = cashData.length > 0 ? 'settlement' : 'active'
-        }
-      }
+      unsubscribers = [
+        listenSession(params.id, (data) => {
+          session = data
+          if (data?.status === 'closed') phase = 'settlement'
+          loading = false
+        }),
+        listenBuyins(params.id, (data) => { buyins = data }),
+        listenCashouts(params.id, (data) => { cashouts = data }),
+        listenSettlements(params.id, (data) => { settlements = data }),
+      ]
     } catch {
       loadError = 'Error al cargar la sesión'
     }
-    loading = false
+    if (loadError) loading = false
   }
 
   async function handleCashoutsDone() {
-    const cashData = await getCashouts(params.id)
-    cashouts = cashData
     phase = 'settlement'
   }
 
@@ -84,8 +81,6 @@
     finalizeError = ''
     try {
       await finalizeSession(params.id)
-      session = { ...session, status: 'closed' }
-      settlements = await getSettlements(params.id)
     } catch (error) {
       finalizeError = error.message || 'No se pudo cerrar la sesiÃ³n'
     } finally {
@@ -125,13 +120,18 @@
         {isAdmin}
       />
 
-      {#if isAdmin && phase === 'active'}
+      {#if phase === 'active' && currentPlayer}
         <BuyinForm
           sessionId={session.id}
-          players={session.players}
-          addedBy={auth.currentUser.uid}
+          {currentPlayer}
+          {guestPlayers}
+          adminId={session.createdBy}
+          {isAdmin}
           onAdded={() => {}}
         />
+      {/if}
+
+      {#if isAdmin && phase === 'active'}
         <div class="actions">
           {#if !canClose()}
             <p class="warning">Hay compras pendientes de confirmar</p>

@@ -2,7 +2,7 @@
 
 ## 1. Objetivo
 
-Software web mobile-first para trackear entradas de dinero en partidas de poker cash entre amigos. Cualquier usuario puede crear una sesión y se convierte en admin de esa partida. Solo el admin gestiona las compras, los jugadores confirman desde su celu (con notificación push), y al cerrar la partida el sistema optimiza las transferencias mínimas entre todos.
+Software web mobile-first para trackear entradas de dinero en partidas de poker cash entre amigos. Cualquier usuario puede crear una sesión y se convierte en admin de esa partida. Cada jugador registrado carga desde su celular únicamente sus propias compras; el admin las confirma o rechaza. Al cerrar la partida el sistema optimiza las transferencias mínimas entre todos.
 
 ## 2. Stack tecnológico
 
@@ -22,7 +22,7 @@ Software web mobile-first para trackear entradas de dinero en partidas de poker 
 - Los usuarios registrados pueden:
   - Crear sesiones
   - Ser agregados a sesiones (reciben notificaciones push)
-  - Confirmar sus compras desde el celu
+  - Cargar sus propias compras y ver si el admin las confirma desde el celu
 - Los jugadores **invitados (sin registro)** son solo un nombre que el admin carga al crear la sesión — no tienen cuenta, no reciben push, el admin gestiona todo por ellos
 
 ### 3.2 Gestión de jugadores
@@ -39,19 +39,20 @@ Software web mobile-first para trackear entradas de dinero en partidas de poker 
 - Historial de sesiones anteriores visibles para los participantes
 
 ### 3.4 Tracking de compras (buy-ins)
-- Solo el **admin de la sesión** puede agregar o quitar compras
+- Un **jugador registrado** puede cargar compras únicamente para sí mismo
+- El **admin de la sesión** confirma, rechaza o anula compras; también registra las compras de jugadores invitados
 - **Solo dinero directo (ARS)** — las fichas se manejan físicamente en la mesa, el app no trackea fichas
 - Cada compra registra:
   - Jugador
   - Monto en ARS (cuánta plata metió)
   - Timestamp
   - Estado: `pending` (esperando confirmación), `confirmed`, `rejected`, o `cancelled`
-- El admin ve el estado de todas las confirmaciones de su sesión
+- El admin ve y resuelve el estado de todas las solicitudes de compra de su sesión
 - Rebuy = simplemente otra compra al mismo jugador
 
 ### 3.5 Confirmaciones con notificación push
-- Cuando el admin registra una compra:
-  - **Jugador registrado:** recibe notificación push (FCM). Al abrir la app ve "Tenés una compra pendiente de confirmar: $XXXX". Acepta o rechaza. Si rechaza → alerta al admin
+- Cuando un jugador registrado carga una compra para sí mismo:
+  - **Admin:** recibe notificación push (FCM). Al abrir la app ve "Tenés una compra pendiente de confirmar: $XXXX". La acepta o rechaza. Si la rechaza → alerta al jugador
   - **Jugador invitado:** no hay notificación ni confirmación — la compra queda directamente como `confirmed` (el admin la gestiona)
 - Histórico de confirmaciones visibles para el admin
 
@@ -74,8 +75,8 @@ Software web mobile-first para trackear entradas de dinero en partidas de poker 
 - Opción de marcar cada transferencia como "pagada"
 
 ### 3.8 Roles y permisos
-- **Admin (creador de la sesión):** agrega/quita compras, ingresa cash-outs al cierre, finaliza sesión
-- **Jugadores registrados:** ven datos en tiempo real de las sesiones donde participan, confirman sus compras, ven liquidación
+- **Admin (creador de la sesión):** confirma, rechaza o anula compras; registra compras de invitados, ingresa cash-outs al cierre y finaliza sesión
+- **Jugadores registrados:** cargan solo sus propias compras, ven su estado y los datos en tiempo real de las sesiones donde participan, y ven la liquidación
 - **Jugadores invitados:** no tienen acceso a la app — el admin gestiona todo por ellos. Aparecen en la tabla y en la liquidación
 - Los roles son **por sesión** — cada sesión tiene su propio admin (quien la creó)
 - No hay super-admin global
@@ -83,9 +84,9 @@ Software web mobile-first para trackear entradas de dinero en partidas de poker 
 ## 4. Reglas de negocio
 
 - No se puede eliminar una compra ya confirmada (solo el admin puede anularla, dejando registro con motivo)
-- No se puede cerrar una sesión con compras pendientes de confirmar (válido solo para jugadores registrados)
+- No se puede cerrar una sesión con solicitudes de compra pendientes de confirmar por el admin (válido solo para jugadores registrados)
 - Las compras de jugadores invitados se confirman automáticamente
-- Un jugador registrado solo ve sus propias confirmaciones pendientes, pero ve la tabla general de su sesión
+- Un jugador registrado solo puede cargar y consultar sus propias solicitudes de compra, pero ve la tabla general de su sesión
 - El historial de sesiones es visible solo para los participantes registrados de esa sesión
 - Un jugador registrado puede estar en múltiples sesiones activas simultáneas
 
@@ -94,8 +95,8 @@ Software web mobile-first para trackear entradas de dinero en partidas de poker 
 1. **Usuario abre la app** → login/registro
 2. **Dashboard:** ve lista de sesiones activas donde participa. Botón "Nueva partida"
 3. **Crea una partida:** selecciona jugadores registrados + escribe nombres de invitados. Pone nombre opcional → se crea la sesión, él es admin
-4. **Durante la partida (admin):** agrega compras. Si el jugador es registrado → notificación push. Si es invitado → queda confirmada automáticamente
-5. **Durante la partida (jugador registrado):** recibe push, abre la app, confirma/rechaza. Ve la tabla con todos los montos
+4. **Durante la partida (admin):** recibe solicitudes de compra de los registrados y las confirma/rechaza. Para invitados carga la compra, que queda confirmada automáticamente
+5. **Durante la partida (jugador registrado):** carga una compra solo para sí mismo, el admin recibe una push y luego ve si fue confirmada o rechazada. Ve la tabla con todos los montos
 6. **Jugador invitado:** no usa la app. El admin le avisa en persona. Su nombre aparece en la tabla igual
 7. **Cierre:** admin ingresa cash-out de cada jugador → sistema calcula netos → muestra transferencias mínimas
 8. **Post-partida:** los registrados ven la liquidación en la app. Marcan transferencias como pagadas
@@ -116,15 +117,15 @@ Software web mobile-first para trackear entradas de dinero en partidas de poker 
 
 ### 6.3 Sesión activa (admin)
 - Lista de jugadores con montos
-- Botón "Agregar compra" → modal/formulario
-- Selector de jugador + monto
-- Indicador de confirmaciones (pendiente ✅ / ❌)
+- Botón "Agregar compra de invitado" → modal/formulario
+- Selector de jugador invitado + monto
+  - Indicador y acciones de confirmación (confirmar/rechazar solicitudes pendientes)
 - Botón "Finalizar sesión"
 
 ### 6.4 Sesión activa (jugador registrado)
 - Misma tabla visible (incluye jugadores invitados)
-- Botón "Confirmar compra" si tiene compras pendientes
-- Lista de compras pendientes con botón confirmar/rechazar
+- Botón "Cargar compra" para registrar únicamente su propia entrada
+- Lista de sus compras pendientes, confirmadas o rechazadas
 
 ### 6.5 Liquidación
 - Resultado del algoritmo: tabla de transferencias sugeridas
@@ -143,6 +144,7 @@ users/{userId}
   - displayName: string
   - createdAt: timestamp
   - fcmToken: string (para notificaciones push)
+  - photoURL: string | null (foto privada opcional)
 
 sessions/{sessionId}
   - name: string (opcional)
@@ -150,9 +152,13 @@ sessions/{sessionId}
   - closedAt: timestamp (null si activa)
   - status: "active" | "closed"
   - createdBy: userId
+  - adminDisplayName: string
   - players: [ (map) ]
       - userId: string | null (null si es invitado)
+      - playerId: string (solo invitado)
       - displayName: string
+  - playerIds: [userId] (participantes registrados)
+  - playerKeys: [string] (IDs de registrados e invitados)
   - totalPot: number
 
 buyins/{buyinId}
@@ -163,7 +169,7 @@ buyins/{buyinId}
   - createdAt: timestamp
   - status: "pending" | "confirmed" | "rejected" | "cancelled"
   - confirmedAt: timestamp
-  - addedBy: userId (admin)
+  - addedBy: userId (jugador registrado que carga su propia compra, o admin para un invitado)
   - cancelReason: string (si fue cancelada)
 
 cashouts/{cashoutId}
@@ -190,7 +196,7 @@ settlements/{settlementId}
 - [x] **Moneda fija en ARS** — sin selector de moneda
 - [x] **Sin valor de fichas** — 1 peso = 1 ficha, las fichas no se trackean en el app
 - [x] **Rebuy habilitado** — es simplemente otra compra al mismo jugador
-- [x] **Jugadores invitados (sin registro)** — el admin los crea al vuelo con solo un nombre. No tienen acceso a la app, no hay confirmaciones. Aparecen en tabla y liquidación
+- [x] **Jugadores invitados (sin registro)** — el admin los crea al vuelo con solo un nombre. No tienen acceso a la app; el admin registra sus compras, que se confirman automáticamente. Aparecen en tabla y liquidación
 
 ## 9. Priorización (sugerida)
 
@@ -199,14 +205,14 @@ settlements/{settlementId}
 - CRUD de jugadores registrados (persisten entre sesiones)
 - Jugadores invitados (solo nombre, sin cuenta)
 - Múltiples sesiones activas simultáneas
-- Admin agrega/quita compras + tabla en tiempo real
-- Confirmación del jugador registrado con **notificaciones push**
+- Jugador registrado carga su propia compra; admin confirma/rechaza + tabla en tiempo real
+- Notificación push al admin ante una solicitud de compra
 - Confirmación automática para invitados
 - Cash-outs al cierre + liquidación óptima
 - Responsive mobile-first
 
 ### Fase 2
-- Rechazo de compra + notificación al admin
+- Rechazo de compra + notificación al jugador
 - Marcar transferencias como pagadas
 - Historial de sesiones con detalle
 
@@ -216,15 +222,21 @@ settlements/{settlementId}
 - Exportación de resultados
 - Tema oscuro
 
-## 10. Estado de implementación — 01/08/2026
+## 10. Estado de implementación — 02/08/2026
 
-Las siguientes decisiones ya están aplicadas al código y prevalecen sobre el texto histórico de este prompt:
+Las siguientes decisiones están aplicadas al código y prevalecen sobre el texto histórico de este prompt:
 
 - `users/{userId}` es privado e incluye email y token FCM. El selector usa `publicProfiles/{userId}`, limitado a `displayName`.
 - Los invitados guardan un `playerId` único además de su nombre; por eso dos invitados con el mismo nombre se liquidan por separado.
-- Solo el admin crea buy-ins y cash-outs. El jugador registrado solo puede confirmar o rechazar su propia compra pendiente.
+- El jugador registrado crea buy-ins únicamente para sí mismo; el admin los confirma o rechaza. El admin crea los buy-ins de invitados y todos los cash-outs. La compra propia del admin queda confirmada al cargarla.
 - Las compras rechazadas y canceladas no integran el pozo ni la liquidación.
 - Los cash-outs se reemplazan atómicamente mientras la sesión está activa y se pueden editar antes de cerrar.
 - El cierre valida que no haya compras pendientes y que el total de cash-outs coincida con el pozo confirmado; luego guarda settlements y cierra la sesión en una única transacción.
 - Tras el cierre no se admiten cambios en buy-ins ni cash-outs. Un settlement solo puede marcarse pagado por admin, pagador o receptor.
-- FCM muestra mensajes tanto en segundo plano como con la app abierta.
+- FCM muestra mensajes tanto en segundo plano como con la app abierta: avisa invitaciones de sesión, solicitudes de compra al admin y resoluciones al jugador.
+- El cierre se realiza exclusivamente mediante una Cloud Function callable, que valida el pozo y genera settlements de forma atómica. Firestore no admite cierres ni settlements directos desde el cliente.
+- El total del pozo se sincroniza desde Cloud Functions a partir de los buy-ins confirmados.
+- El creador se incorpora automáticamente a los jugadores de la sesión; las tarjetas activas muestran fecha y admin, y sesión, buy-ins, cash-outs y settlements usan listeners en tiempo real.
+- El perfil permite editar el nombre visible y una foto privada opcional en Firebase Storage.
+- El script de migración de sesiones activas se ejecutó en producción el 02/08/2026: actualizó 5 sesiones, sin invitados pendientes ni casos ambiguos; el historial cerrado no se modificó.
+- Las reglas de Firestore y Storage, Hosting y las Functions actuales fueron desplegadas el 02/08/2026. Las Functions obsoletas `notifyBuyin` y `notifyRejected` fueron eliminadas.

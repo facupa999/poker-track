@@ -1,7 +1,7 @@
 <script>
   import { push } from 'svelte-spa-router'
   import { logout, auth } from '../lib/auth.js'
-  import { getActiveSessions, createSession } from '../lib/services/sessionService.js'
+  import { listenActiveSessions, createSession } from '../lib/services/sessionService.js'
   import PlayerSelector from '../components/PlayerSelector.svelte'
   import { toggleTheme, getTheme } from '../lib/theme.js'
 
@@ -15,31 +15,35 @@
   let selectedPlayers = $state([])
   let creating = $state(false)
 
-  $effect(() => { loadSessions() })
-
-  async function loadSessions() {
+  $effect(() => {
     loading = true
     error = ''
-    try {
-      sessions = await getActiveSessions(auth.currentUser.uid)
-    } catch {
-      error = 'Error al cargar las partidas'
-    } finally { loading = false }
-  }
+    return listenActiveSessions(auth.currentUser.uid, (data) => {
+      sessions = data
+      loading = false
+    }, (cause) => {
+      loading = false
+      error = cause.message || 'No se pudieron cargar las partidas activas'
+    })
+  })
 
   async function handleCreate() {
     if (selectedPlayers.length === 0) return
     creating = true
+    error = ''
     try {
       const id = await createSession({
         name: sessionName,
         createdBy: auth.currentUser.uid,
+        adminDisplayName: auth.currentUser.displayName || 'Jugador',
         players: selectedPlayers,
       })
       showModal = false
       sessionName = ''
       selectedPlayers = []
       push(`/session/${id}`)
+    } catch (cause) {
+      error = cause.message || 'No se pudo crear la partida'
     } finally { creating = false }
   }
 </script>
@@ -50,6 +54,7 @@
     <div class="header-actions">
       <button class="btn-outline" onclick={() => push('/history')}>Historial</button>
       <button class="btn-outline" onclick={() => push('/stats')}>Stats</button>
+      <button class="btn-outline" onclick={() => push('/profile')}>Perfil</button>
       <button
         class="btn-outline theme-btn"
         onclick={() => { toggleTheme(); dark = getTheme() === 'dark' }}
@@ -76,7 +81,12 @@
         {#each sessions as s}
           <button class="session-card" onclick={() => push(`/session/${s.id}`)}>
             <span class="card-name">{s.name || 'Partida sin nombre'}</span>
-            <span class="card-meta">{s.players.length} jugadores</span>
+            <span class="card-meta">
+              {s.players.length} jugadores · Admin: {s.adminDisplayName || 'Jugador'}
+              {#if s.createdAt?.toDate}
+                · {new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeStyle: 'short' }).format(s.createdAt.toDate())}
+              {/if}
+            </span>
           </button>
         {/each}
       </div>
