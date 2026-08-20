@@ -33,7 +33,7 @@
     if (!name) return
     selectedPlayers = [...selectedPlayers, {
       userId: null,
-      playerId: `guest-${crypto.randomUUID()}`,
+      clientKey: crypto.randomUUID(),
       displayName: name,
     }]
     guestName = ''
@@ -58,7 +58,7 @@
   <h3>Jugadores</h3>
 
   {#if loadError}
-    <p class="error">{loadError}</p>
+    <p class="error" role="alert">{loadError}</p>
   {/if}
 
   {#if selectedPlayers.length > 0}
@@ -67,30 +67,36 @@
         <li>
           <span>{player.displayName}</span>
           {#if !player.userId}<span class="badge">invitado</span>{/if}
-          <button onclick={() => remove(i)} class="remove">x</button>
+          <button type="button" onclick={() => remove(i)} class="remove" aria-label="Quitar a {player.displayName}">×</button>
         </li>
       {/each}
     </ul>
   {/if}
 
   <div class="add-registered">
-    <input type="text" bind:value={search} placeholder="Buscar jugador registrado..." />
+    <label for="player-search">Buscar jugador registrado</label>
+    <input id="player-search" type="search" bind:value={search} placeholder="Escribí un nombre..." autocomplete="off" />
     {#if loading}
       <p class="hint">Cargando jugadores...</p>
     {:else if search && filtered.length > 0}
       <ul class="suggestions">
         {#each filtered as player}
-          <button class="suggestion-item" onclick={() => addRegistered(player)}>
+          <button type="button" class="suggestion-item" onclick={() => addRegistered(player)}>
             {player.displayName}
           </button>
         {/each}
       </ul>
+    {:else if search && filtered.length === 0 && !loading}
+      <p class="hint">No se encontraron jugadores.</p>
     {/if}
   </div>
 
   <div class="add-guest">
-    <input type="text" bind:value={guestName} placeholder="Nombre de invitado..." />
-    <button onclick={addGuest} disabled={!guestName.trim()}>Agregar</button>
+    <label for="guest-name">Invitado</label>
+    <div class="guest-controls">
+      <input id="guest-name" type="text" bind:value={guestName} maxlength="80" placeholder="Nombre del invitado" autocomplete="off" />
+      <button type="button" onclick={addGuest} disabled={!guestName.trim()}>Agregar</button>
+    </div>
   </div>
 </div>
 
@@ -100,14 +106,16 @@
   .selected li { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem; background: var(--surface); border-radius: var(--radius); border: 1px solid var(--border); }
   .badge { font-size: 0.75rem; color: var(--text-secondary); background: var(--surface-alt); padding: 0.15rem 0.4rem; border-radius: 4px; }
   .remove { margin-left: auto; background: none; border: none; color: var(--danger); font-size: 1.1rem; cursor: pointer; }
-  .add-registered { position: relative; }
+  .add-registered { position: relative; display: flex; flex-direction: column; gap: 0.35rem; }
   .suggestions { position: absolute; top: 100%; left: 0; right: 0; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); max-height: 200px; overflow-y: auto; z-index: 10; }
   .suggestions .suggestion-item { display: block; width: 100%; padding: 0.5rem; cursor: pointer; background: none; border: none; text-align: left; font-size: 0.95rem; }
   .suggestions .suggestion-item:hover { background: var(--surface-alt); }
   .error { font-size: 0.85rem; color: var(--danger); text-align: center; padding: 0.5rem; background: var(--danger-bg); border-radius: var(--radius-sm); }
   .hint { font-size: 0.85rem; color: var(--text-secondary); padding: 0.5rem; }
-  .add-guest { display: flex; gap: 0.5rem; }
-  .add-guest input { flex: 1; }
+  .add-guest { display: flex; flex-direction: column; gap: 0.35rem; }
+  .guest-controls { display: flex; gap: 0.5rem; }
+  .guest-controls input { flex: 1; min-width: 0; }
+  label { font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); }
   input { padding: 0.6rem; border: 1px solid var(--border); border-radius: var(--radius); font-size: 0.95rem; }
   button { padding: 0.6rem 1rem; background: var(--primary); color: white; border: none; border-radius: var(--radius); cursor: pointer; }
   button:disabled { opacity: 0.5; }

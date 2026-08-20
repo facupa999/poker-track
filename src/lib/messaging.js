@@ -1,6 +1,7 @@
-import { messaging } from './firebase.js'
 import { onMessage } from 'firebase/messaging'
+import { getMessagingInstance } from './firebase.js'
 
-export function onForegroundMessage(callback) {
-  return onMessage(messaging, callback)
+export async function onForegroundMessage(callback) {
+  const messaging = await getMessagingInstance()
+  return messaging ? onMessage(messaging, callback) : () => {}
 }

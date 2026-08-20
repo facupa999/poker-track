@@ -14,6 +14,7 @@ import {
   getDocs,
   orderBy,
   query,
+  serverTimestamp,
   setDoc,
   updateDoc,
   where,
@@ -88,6 +89,17 @@ describe('Firestore rules', () => {
     await assertFails(setDoc(doc(playerDb, 'publicProfiles/player'), { displayName: 'Jugador', email: 'private@example.com' }))
   })
 
+  it('mantiene cada registro de notificaciones dentro del usuario propietario', async () => {
+    await seed('users/player', { displayName: 'Jugador' })
+    const playerDb = testEnv.authenticatedContext('player').firestore()
+    const outsiderDb = testEnv.authenticatedContext('outsider').firestore()
+    const device = { token: 'token-de-prueba-con-longitud-suficiente', updatedAt: serverTimestamp() }
+    await assertSucceeds(setDoc(doc(playerDb, 'users/player/devices/browser-1'), device))
+    await assertFails(setDoc(doc(outsiderDb, 'users/player/devices/browser-2'), device))
+    await assertFails(setDoc(doc(playerDb, 'users/player/devices/browser-3'), { ...device, role: 'admin' }))
+    await assertSucceeds(deleteDoc(doc(playerDb, 'users/player/devices/browser-1')))
+  })
+
   it('permite al jugador listar sus partidas activas', async () => {
     await seedSession()
     const playerDb = testEnv.authenticatedContext('player').firestore()
@@ -120,10 +132,24 @@ describe('Firestore rules', () => {
     await assertFails(setDoc(doc(adminDb, 'sessions/extra'), { ...session, privateToken: 'secret' }))
   })
 
-  it('permite al jugador crear únicamente su propia solicitud', async () => {
+  it('reserva la creación de compras a Cloud Functions', async () => {
     await seedSession()
     const playerDb = testEnv.authenticatedContext('player').firestore()
-    await assertSucceeds(setDoc(doc(playerDb, 'buyins/own'), buyin()))
+    const adminDb = testEnv.authenticatedContext('admin').firestore()
+    await assertFails(setDoc(doc(playerDb, 'buyins/own'), buyin()))
+    const { createdAt: omittedCreatedAt, ...withoutCreatedAt } = buyin()
+    await assertFails(setDoc(doc(playerDb, 'buyins/missing-time'), withoutCreatedAt))
+    await assertFails(setDoc(doc(adminDb, 'buyins/guest'), buyin({
+      playerId: 'guest-1', playerDisplayName: 'Invitado', addedBy: 'admin', status: 'confirmed', confirmedAt: now,
+    })))
+  })
+
+  it('mantiene privados los locks, cuotas y marcadores internos', async () => {
+    const playerDb = testEnv.authenticatedContext('player').firestore()
+    for (const path of ['buyinRequests/lock', 'rateLimits/quota', 'functionEvents/event']) {
+      await assertFails(getDoc(doc(playerDb, path)))
+      await assertFails(setDoc(doc(playerDb, path), { count: 1 }))
+    }
   })
 
   it('impide que un jugador cree una compra de otro registrado', async () => {
@@ -140,15 +166,19 @@ describe('Firestore rules', () => {
     await assertFails(setDoc(doc(playerDb, 'buyins/extra'), buyin({ role: 'admin' })))
   })
 
-  it('permite al admin registrar una compra confirmada de invitado', async () => {
+  it('permite a un participante leer las compras creadas por Functions', async () => {
     await seedSession()
-    const adminDb = testEnv.authenticatedContext('admin').firestore()
-    await assertSucceeds(setDoc(doc(adminDb, 'buyins/guest'), buyin({
-      playerId: 'guest-1', playerDisplayName: 'Invitado', addedBy: 'admin', status: 'confirmed', confirmedAt: now,
-    })))
+    await seed('buyins/confirmed', buyin({ status: 'confirmed', confirmedAt: now }))
+    const playerDb = testEnv.authenticatedContext('player').firestore()
+    const playerBuyins = query(
+      collection(playerDb, 'buyins'),
+      where('sessionId', '==', 'session-1'),
+      orderBy('createdAt', 'asc')
+    )
+    await assertSucceeds(getDocs(playerBuyins))
   })
 
-  it('permite al admin confirmar una solicitud y no al jugador', async () => {
+  it('reserva la resolución de solicitudes a Cloud Functions', async () => {
     await seedSession()
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await setDoc(doc(context.firestore(), 'buyins/pending'), buyin())
@@ -156,7 +186,7 @@ describe('Firestore rules', () => {
     const playerDb = testEnv.authenticatedContext('player').firestore()
     const adminDb = testEnv.authenticatedContext('admin').firestore()
     await assertFails(updateDoc(doc(playerDb, 'buyins/pending'), { status: 'confirmed', confirmedAt: now }))
-    await assertSucceeds(updateDoc(doc(adminDb, 'buyins/pending'), { status: 'confirmed', confirmedAt: now }))
+    await assertFails(updateDoc(doc(adminDb, 'buyins/pending'), { status: 'confirmed', confirmedAt: now }))
   })
 
   it('impide alterar el monto al resolver o cancelar una compra', async () => {
@@ -166,19 +196,21 @@ describe('Firestore rules', () => {
     const adminDb = testEnv.authenticatedContext('admin').firestore()
     await assertFails(updateDoc(doc(adminDb, 'buyins/pending'), { status: 'confirmed', confirmedAt: now, amount: 9999 }))
     await assertFails(updateDoc(doc(adminDb, 'buyins/confirmed'), { status: 'cancelled', cancelReason: '', amount: 9999 }))
-    await assertSucceeds(updateDoc(doc(adminDb, 'buyins/confirmed'), { status: 'cancelled', cancelReason: 'Carga duplicada' }))
+    await assertFails(updateDoc(doc(adminDb, 'buyins/confirmed'), { status: 'cancelled', cancelReason: 'Carga duplicada' }))
   })
 
-  it('reserva los cash-outs al admin y a jugadores conocidos', async () => {
+  it('reserva todos los cambios de cash-outs a Cloud Functions', async () => {
     await seedSession()
     const adminDb = testEnv.authenticatedContext('admin').firestore()
     const playerDb = testEnv.authenticatedContext('player').firestore()
     const cashout = { sessionId: 'session-1', playerId: 'player', amount: 500, createdAt: now, addedBy: 'admin' }
-    await assertSucceeds(setDoc(doc(adminDb, 'cashouts/valid'), cashout))
+    await assertFails(setDoc(doc(adminDb, 'cashouts/valid'), cashout))
     await assertFails(setDoc(doc(playerDb, 'cashouts/player'), { ...cashout, addedBy: 'player' }))
     await assertFails(setDoc(doc(adminDb, 'cashouts/unknown'), { ...cashout, playerId: 'outsider' }))
     await assertFails(setDoc(doc(adminDb, 'cashouts/decimal'), { ...cashout, amount: 10.5 }))
+    await seed('cashouts/valid', cashout)
     await assertFails(updateDoc(doc(adminDb, 'cashouts/valid'), { amount: 9999 }))
+    await assertFails(deleteDoc(doc(adminDb, 'cashouts/valid')))
   })
 
   it('impide borrar cash-outs una vez cerrada la partida', async () => {

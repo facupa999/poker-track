@@ -88,8 +88,8 @@
       <form onsubmit={handleSave} class="profile-card">
         {#if photoURL}<img class="avatar" src={photoURL} alt="Foto de perfil" />
         {:else}<div class="avatar fallback">{displayName.trim().slice(0, 1).toUpperCase() || '?'}</div>{/if}
-        {#if error}<p class="error">{error}</p>{/if}
-        {#if success}<p class="success">{success}</p>{/if}
+        {#if error}<p class="error" role="alert">{error}</p>{/if}
+        {#if success}<p class="success" role="status">{success}</p>{/if}
         <label for="display-name">Nombre visible</label>
         <input id="display-name" type="text" bind:value={displayName} maxlength="80" required />
         <label for="photo">Foto opcional</label>
@@ -106,7 +106,7 @@
 
 <style>
   .layout { min-height: 100dvh; }
-  header { display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1rem; padding-top: calc(0.75rem + var(--safe-t)); background: var(--primary); color: white; }
+  header { display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1rem; background: var(--primary); color: white; }
   header h1 { font-size: 1.1rem; margin: 0; }
   header button { background: transparent; border: 1px solid rgba(255,255,255,0.5); color: white; border-radius: var(--radius-sm); min-height: 44px; padding: 0.5rem 0.85rem; }
   main { padding: 1rem; }

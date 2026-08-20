@@ -10,6 +10,7 @@ import {
   signInWithPopup,
 } from 'firebase/auth'
 import { setDoc, getDoc, doc } from 'firebase/firestore'
+import { removeDeviceRegistration } from './notifications.js'
 
 async function ensurePublicProfile(user) {
   await setDoc(doc(db, 'publicProfiles', user.uid), {
@@ -18,15 +19,13 @@ async function ensurePublicProfile(user) {
 }
 
 export function onAuthChange(callback) {
-  return onAuthStateChanged(auth, async (user) => {
-    if (user) {
-      try {
-        await ensurePublicProfile(user)
-      } catch (error) {
-        console.info('Public profile sync failed', error)
-      }
-    }
+  return onAuthStateChanged(auth, (user) => {
     callback(user)
+    if (user) {
+      ensurePublicProfile(user).catch((error) => {
+        console.info('Public profile sync failed', error)
+      })
+    }
   })
 }
 
@@ -68,7 +67,11 @@ export async function loginWithGoogle() {
 }
 
 export async function logout() {
-  await signOut(auth)
+  try {
+    if (auth.currentUser) await removeDeviceRegistration(auth.currentUser.uid)
+  } finally {
+    await signOut(auth)
+  }
 }
 
 export async function getPrivateProfile(userId) {

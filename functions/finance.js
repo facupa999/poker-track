@@ -1,0 +1,73 @@
+import { createHash } from 'node:crypto'
+
+export const MAX_TRANSACTION_AMOUNT = 100_000_000
+export const MAX_CANCEL_REASON_LENGTH = 240
+export const MAX_HOST_NAME_LENGTH = 80
+export const BUYIN_REQUEST_COOLDOWN_MS = 30_000
+
+export function isValidAmount(amount, { allowZero = false } = {}) {
+  return Number.isSafeInteger(amount)
+    && amount <= MAX_TRANSACTION_AMOUNT
+    && (allowZero ? amount >= 0 : amount > 0)
+}
+
+export function normalizeHostName(value) {
+  return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : ''
+}
+
+export function formatSessionName(date) {
+  const parts = new Intl.DateTimeFormat('es-AR', {
+    timeZone: 'America/Argentina/Buenos_Aires',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date)
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]))
+  return `${values.day}/${values.month}/${values.year} ${values.hour}:${values.minute}`
+}
+
+function stableId(...parts) {
+  return createHash('sha256').update(parts.join('\u0000')).digest('hex')
+}
+
+export function buyinRequestId(sessionId, playerId) {
+  return stableId('buyin-request', sessionId, playerId)
+}
+
+export function cashoutDocumentId(sessionId, playerId) {
+  return stableId('cashout', sessionId, playerId)
+}
+
+export function buyinRequestBlockReason(previous, nowMs = Date.now()) {
+  if (previous?.active) return 'pending'
+  const lastActivity = previous?.resolvedAt || previous?.createdAt
+  if (lastActivity?.toMillis?.() > nowMs - BUYIN_REQUEST_COOLDOWN_MS) return 'cooldown'
+  return null
+}
+
+export function confirmedContribution(buyin) {
+  return buyin?.status === 'confirmed' && isValidAmount(buyin.amount) ? buyin.amount : 0
+}
+
+export function isActiveSessionStatus(status) {
+  return status === 'active'
+}
+
+export function normalizeCashoutAmounts(players, amounts) {
+  if (!amounts || typeof amounts !== 'object' || Array.isArray(amounts)) return null
+
+  const expectedKeys = players.map((player) => player.userId || player.playerId || player.displayName)
+  if (Object.keys(amounts).length !== expectedKeys.length) return null
+
+  const normalized = []
+  for (const playerId of expectedKeys) {
+    if (!Object.hasOwn(amounts, playerId)) return null
+    const amount = amounts[playerId]
+    if (!isValidAmount(amount, { allowZero: true })) return null
+    normalized.push({ playerId, amount })
+  }
+  return normalized
+}

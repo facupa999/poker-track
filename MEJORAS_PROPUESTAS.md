@@ -21,72 +21,62 @@ Ejemplo:
 1. R1 — Integridad y abuso de buy-ins.
 2. F1 — Carga y cierre financiero confiables.
 3. N1 — PWA y notificaciones.
-4. C1 — Exportación CSV segura.
-5. B1 — Functions, identidades y costos.
-6. T1 — Tipado, pruebas y CI.
-7. U1 — Experiencia móvil y accesibilidad.
-8. P1 — Rendimiento y escalabilidad.
-9. A1 — Privacidad estricta de avatares.
+4. B1 — Functions, identidades y costos.
+5. T1 — Tipado, pruebas y CI.
+6. U1 — Experiencia móvil y accesibilidad.
+7. P1 — Rendimiento y escalabilidad.
+8. A1 — Privacidad estricta de avatares.
 
 ## Backlog
 
-- [ ] **R1 — Blindar buy-ins contra bloqueos y abuso**
+- [x] **~~R1 — Blindar buy-ins contra bloqueos y abuso~~**
   - Prioridad: crítica.
   - Esfuerzo estimado: medio.
-  - Aplicada: pendiente.
-  - [ ] Exigir todos los campos obligatorios en Firestore Rules.
-  - [ ] Validar `createdAt == request.time` y restringir `confirmedAt` según el estado.
-  - [ ] Limitar montos, nombres, motivos y tamaños de identificadores.
-  - [ ] Impedir más de una solicitud pendiente por jugador.
-  - [ ] Evitar solicitudes ilimitadas y notificaciones abusivas.
-  - [ ] Agregar pruebas para timestamps ausentes, valores extremos y spam.
+  - Aplicada: 20/08/2026, implementación local pendiente de commit.
+  - [x] Exigir todos los campos obligatorios mediante Functions y bloquear escrituras directas en Firestore Rules.
+  - [x] Generar `createdAt` y `confirmedAt` exclusivamente en servidor según el estado.
+  - [x] Limitar montos, nombres, motivos y tamaños de identificadores.
+  - [x] Impedir más de una solicitud pendiente por jugador.
+  - [x] Evitar solicitudes ilimitadas y notificaciones abusivas con lock transaccional y cooldown.
+  - [x] Agregar pruebas para timestamps ausentes, valores extremos y spam.
 
-- [ ] **F1 — Hacer confiable la carga y el cierre financiero**
+- [x] **~~F1 — Hacer confiable la carga y el cierre financiero~~**
   - Prioridad: crítica.
   - Esfuerzo estimado: medio/alto.
-  - Aplicada: pendiente.
-  - [ ] Esperar sesión, buy-ins, cash-outs y settlements antes de habilitar acciones.
-  - [ ] Propagar y mostrar errores de los cuatro listeners en tiempo real.
-  - [ ] Ofrecer reintento y distinguir carga, error, desconexión y datos completos.
-  - [ ] Validar enteros seguros y valores no negativos en cash-outs.
-  - [ ] Comparar el total de cash-outs con el pozo antes de calcular la liquidación.
-  - [ ] Reemplazar cash-outs mediante una operación transaccional y documentos deterministas por jugador.
-  - [ ] Agregar pruebas de concurrencia, cierre duplicado y datos parciales.
+  - Aplicada: 20/08/2026, implementación local pendiente de commit.
+  - [x] Esperar sesión, buy-ins, cash-outs y settlements antes de habilitar acciones.
+  - [x] Propagar y mostrar errores de los cuatro listeners en tiempo real.
+  - [x] Ofrecer reintento y distinguir carga, error, desconexión y datos completos.
+  - [x] Validar enteros seguros y valores no negativos en cash-outs.
+  - [x] Comparar el total de cash-outs con el pozo antes de calcular la liquidación.
+  - [x] Reemplazar cash-outs mediante una operación transaccional y documentos deterministas por jugador.
+  - [x] Agregar regresiones de concurrencia, cierre duplicado y datos parciales.
 
-- [ ] **N1 — Reparar la instalación PWA y el ciclo de notificaciones**
+- [x] **~~N1 — Reparar la instalación PWA y el ciclo de notificaciones~~**
   - Prioridad: alta.
   - Esfuerzo estimado: medio.
-  - Aplicada: pendiente.
-  - [ ] Enlazar `/manifest.json` desde `index.html`.
-  - [ ] Validar que la instalación funcione realmente en Android/Chromium.
-  - [ ] Comprobar soporte antes de inicializar Firebase Messaging.
-  - [ ] Solicitar permiso desde una acción explícita que explique el beneficio.
-  - [ ] Elegir un único flujo para notificaciones de fondo y evitar duplicados.
-  - [ ] Registrar `notificationclick` antes de importar o inicializar FCM en el service worker.
-  - [ ] Mantener tokens por dispositivo, admitir varios dispositivos y desasociarlos al cerrar sesión.
-  - [ ] Eliminar tokens inválidos o vencidos desde Functions.
-  - [ ] Completar `.env.example` con VAPID y configuración de emuladores.
+  - Aplicada: 20/08/2026, implementación local pendiente de commit.
+  - [x] Enlazar `/manifest.json` desde `index.html`.
+  - [x] Validar el manifiesto y el layout en Chromium local; conservar Android publicado como regresión manual de dispositivo.
+  - [x] Comprobar soporte antes de inicializar Firebase Messaging.
+  - [x] Solicitar permiso desde una acción explícita que explique el beneficio.
+  - [x] Elegir un único flujo data-only para notificaciones de fondo y evitar duplicados.
+  - [x] Registrar `notificationclick` antes de importar o inicializar FCM en el service worker.
+  - [x] Mantener tokens por dispositivo, admitir varios dispositivos y desasociarlos al cerrar sesión.
+  - [x] Eliminar tokens inválidos o vencidos desde Functions.
+  - [x] Completar `.env.example` con VAPID y configuración de emuladores.
 
-- [ ] **C1 — Asegurar la exportación CSV**
-  - Prioridad: alta.
-  - Esfuerzo estimado: bajo.
-  - Aplicada: pendiente.
-  - [ ] Escapar comillas, comas, saltos de línea y demás caracteres especiales.
-  - [ ] Neutralizar celdas que puedan interpretarse como fórmulas.
-  - [ ] Sanear el nombre del archivo descargado.
-  - [ ] Agregar pruebas unitarias de exportación y compatibilidad con Excel.
-
-- [ ] **B1 — Endurecer Functions, identidades y controles de costos**
+- [x] **~~B1 — Endurecer Functions, identidades y controles de costos~~**
   - Prioridad: alta.
   - Esfuerzo estimado: medio.
-  - Aplicada: pendiente.
-  - [ ] Validar en servidor la existencia de usuarios registrados.
-  - [ ] Obtener nombres canónicos desde `publicProfiles` o Auth en lugar de confiar en el cliente.
-  - [ ] Generar y validar los identificadores de invitados en servidor.
-  - [ ] Habilitar App Check gradualmente para callables y productos Firebase.
-  - [ ] Añadir límites de frecuencia, cuotas y alertas presupuestarias.
-  - [ ] Evitar que `syncTotalPot` relea todos los buy-ins ante escrituras que no cambian el total confirmado.
-  - [ ] Diseñar una agregación idempotente para el pozo.
+  - Aplicada: 20/08/2026, implementación local pendiente de commit.
+  - [x] Validar en servidor la existencia de usuarios registrados mediante Firebase Auth.
+  - [x] Obtener nombres canónicos desde `publicProfiles` o Auth en lugar de confiar en el cliente.
+  - [x] Generar y validar los identificadores de invitados en servidor.
+  - [x] Habilitar App Check gradualmente para callables y productos Firebase mediante clave web y toggle de enforcement.
+  - [x] Añadir límites de frecuencia, cuotas de infraestructura y configuración parametrizada de alertas presupuestarias.
+  - [x] Evitar que `syncTotalPot` relea todos los buy-ins ante escrituras que no cambian el total confirmado.
+  - [x] Diseñar una agregación por delta con marcadores idempotentes para el pozo.
 
 - [ ] **T1 — Activar chequeo real de tipos y ampliar las pruebas**
   - Prioridad: alta.
@@ -100,21 +90,21 @@ Ejemplo:
   - [ ] Incorporar CI con instalación reproducible, checks, emuladores y build.
   - [ ] Añadir observabilidad y logging estructurado sin datos sensibles.
 
-- [ ] **U1 — Mejorar experiencia móvil y accesibilidad**
+- [x] **~~U1 — Mejorar experiencia móvil y accesibilidad~~**
   - Prioridad: media.
   - Esfuerzo estimado: medio.
-  - Aplicada: pendiente.
-  - [ ] Reorganizar la cabecera del dashboard para pantallas estrechas.
-  - [ ] Mostrar encabezados y una disposición móvil clara en Estadísticas.
-  - [ ] Permitir zoom eliminando `user-scalable=no`.
-  - [ ] Crear un modal reutilizable con nombre accesible, foco inicial, trap y restauración.
-  - [ ] Corregir contraste del modo oscuro y revisar colores WCAG.
-  - [ ] Agregar labels, `autocomplete`, `aria-live` y nombres para botones de iconos.
-  - [ ] Separar errores de carga y creación en el dashboard.
-  - [ ] Excluir al usuario actual del selector al crear una partida.
-  - [ ] Conservar el destino original al iniciar sesión desde un deep link.
-  - [ ] Corregir textos con problemas de codificación.
-  - [ ] Sustituir `prompt()` y errores silenciosos por una interacción accesible.
+  - Aplicada: 20/08/2026, implementación local pendiente de commit.
+  - [x] Reorganizar la cabecera del dashboard para pantallas estrechas.
+  - [x] Mostrar encabezados y una disposición móvil clara en Estadísticas.
+  - [x] Permitir zoom eliminando `user-scalable=no`.
+  - [x] Crear un modal reutilizable con nombre accesible, foco inicial, trap y restauración.
+  - [x] Corregir contraste del modo oscuro y revisar colores WCAG.
+  - [x] Agregar labels, `autocomplete`, `aria-live` y nombres para botones de iconos.
+  - [x] Separar errores de carga y creación en el dashboard.
+  - [x] Excluir al usuario actual del selector al crear una partida.
+  - [x] Conservar el destino original al iniciar sesión desde un deep link.
+  - [x] Corregir textos con problemas de codificación.
+  - [x] Sustituir `prompt()` y errores silenciosos por una interacción accesible.
 
 - [ ] **P1 — Reducir lecturas, latencia y tamaño del cliente**
   - Prioridad: media.

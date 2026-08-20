@@ -13,9 +13,9 @@ import { httpsCallable } from 'firebase/functions'
 
 const col = collection(db, 'sessions')
 
-export async function createSession({ name, adminDisplayName, players }) {
+export async function createSession({ hostName, players }) {
   const create = httpsCallable(functions, 'createSession')
-  const result = await create({ name, adminDisplayName, players })
+  const result = await create({ hostName, players })
   return result.data.sessionId
 }
 
@@ -60,10 +60,12 @@ function historyQuery(userId) {
   )
 }
 
-export function listenSession(id, callback) {
-  return onSnapshot(doc(db, 'sessions', id), (snap) => {
-    callback(snap.exists() ? { id: snap.id, ...snap.data() } : null)
-  })
+export function listenSession(id, callback, onError) {
+  return onSnapshot(
+    doc(db, 'sessions', id),
+    (snap) => callback(snap.exists() ? { id: snap.id, ...snap.data() } : null),
+    onError
+  )
 }
 
 export function listenActiveSessions(userId, callback, onError) {

@@ -21,11 +21,13 @@ export async function getSettlements(sessionId) {
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }))
 }
 
-export function listenSettlements(sessionId, callback) {
+export function listenSettlements(sessionId, callback, onError) {
   const q = query(col, where('sessionId', '==', sessionId))
-  return onSnapshot(q, (snap) => {
-    callback(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
-  })
+  return onSnapshot(
+    q,
+    (snap) => callback(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    onError
+  )
 }
 
 export async function markAsPaid(settlementId) {

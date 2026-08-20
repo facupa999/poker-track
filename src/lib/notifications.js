@@ -1,33 +1,78 @@
-import { doc, updateDoc } from 'firebase/firestore'
-import { getToken } from 'firebase/messaging'
-import { db, messaging } from './firebase.js'
+import { deleteField, deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore'
+import { getId, getInstallations } from 'firebase/installations'
+import { deleteToken, getToken } from 'firebase/messaging'
+import app, { db, getMessagingInstance } from './firebase.js'
 
-export async function requestPermission(userId) {
-  if (!messaging) return null
-  if (!('Notification' in window)) return null
-  if (Notification.permission === 'denied') return null
+async function currentInstallationId() {
+  return getId(getInstallations(app))
+}
 
-  const permission = await Notification.requestPermission()
-  if (permission !== 'granted') return null
-
+export async function registerSW() {
+  if (!('serviceWorker' in navigator)) return null
   try {
-    const vapidKey = import.meta.env.VITE_FIREBASE_VAPID_KEY
-    const token = await getToken(messaging, vapidKey ? { vapidKey } : undefined)
-    if (token) {
-      await updateDoc(doc(db, 'users', userId), { fcmToken: token })
-    }
-    return token
-  } catch (e) {
-    console.info('FCM token registration failed', e)
+    return await navigator.serviceWorker.register('/firebase-messaging-sw.js')
+  } catch (error) {
+    console.info('SW registration failed', error)
     return null
   }
 }
 
-export async function registerSW() {
-  if (!('serviceWorker' in navigator)) return
-  try {
-    await navigator.serviceWorker.register('/firebase-messaging-sw.js')
-  } catch (e) {
-    console.info('SW registration failed', e)
+export async function enableNotifications(userId) {
+  if (!('Notification' in window)) throw new Error('Este navegador no admite notificaciones')
+  const messaging = await getMessagingInstance()
+  if (!messaging) throw new Error('Este navegador no admite notificaciones push')
+
+  const permission = Notification.permission === 'default'
+    ? await Notification.requestPermission()
+    : Notification.permission
+  if (permission !== 'granted') {
+    throw new Error(permission === 'denied'
+      ? 'Las notificaciones están bloqueadas en el navegador'
+      : 'No se habilitaron las notificaciones')
   }
+
+  const registration = await registerSW()
+  if (!registration) throw new Error('No se pudo activar el servicio de notificaciones')
+  const vapidKey = import.meta.env.VITE_FIREBASE_VAPID_KEY
+  const token = await getToken(messaging, {
+    ...(vapidKey ? { vapidKey } : {}),
+    serviceWorkerRegistration: registration,
+  })
+  if (!token) throw new Error('No se pudo registrar este dispositivo')
+
+  const installationId = await currentInstallationId()
+  await Promise.all([
+    setDoc(doc(db, 'users', userId, 'devices', installationId), {
+      token,
+      updatedAt: serverTimestamp(),
+    }),
+    setDoc(doc(db, 'users', userId), { fcmToken: deleteField() }, { merge: true }),
+  ])
+  return token
+}
+
+export async function removeDeviceRegistration(userId) {
+  const tasks = [setDoc(doc(db, 'users', userId), { fcmToken: deleteField() }, { merge: true })]
+  try {
+    const installationId = await currentInstallationId()
+    tasks.push(deleteDoc(doc(db, 'users', userId, 'devices', installationId)))
+  } catch (error) {
+    console.info('Could not identify the notification installation', error)
+  }
+  const messaging = await getMessagingInstance()
+  if (messaging) tasks.push(deleteToken(messaging))
+  const results = await Promise.allSettled(tasks)
+  const failed = results.filter((result) => result.status === 'rejected')
+  if (failed.length > 0) console.info('Device notification cleanup was partial', failed)
+}
+
+export async function showForegroundNotification(payload) {
+  if (Notification.permission !== 'granted' || !payload?.data?.title) return
+  const registration = await registerSW()
+  if (!registration) return
+  await registration.showNotification(payload.data.title, {
+    body: payload.data.body,
+    icon: '/favicon.svg',
+    data: payload.data,
+  })
 }

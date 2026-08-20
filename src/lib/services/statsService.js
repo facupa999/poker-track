@@ -46,6 +46,7 @@ export async function getPlayerStats(userId) {
     results.push({
       sessionId: s.id,
       sessionName: s.name || 'Partida sin nombre',
+      sessionLocation: s.location || '',
       closedAt: s.closedAt,
       players: s.players.length,
       buyins: playerBuyins,

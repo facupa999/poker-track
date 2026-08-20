@@ -28,7 +28,7 @@
 
   <main>
     {#if loadError}
-      <p class="error">{loadError}</p>
+      <p class="error" role="alert">{loadError}</p>
     {:else if loading}
       <p class="status">Cargando...</p>
     {:else if sessions.length === 0}
@@ -38,6 +38,7 @@
         {#each sessions as s}
           <button class="session-card" onclick={() => push(`/session/${s.id}`)}>
             <span class="card-name">{s.name || 'Partida sin nombre'}</span>
+            {#if s.location}<span class="card-location">{s.location}</span>{/if}
             <span class="card-meta">
               {s.players.length} jugadores
               {#if s.closedAt?.toDate}
@@ -59,7 +60,6 @@
     align-items: center;
     gap: 0.5rem;
     padding: 0.75rem 1rem;
-    padding-top: calc(0.75rem + var(--safe-t));
     background: var(--primary);
     color: white;
   }
@@ -104,5 +104,6 @@
   }
 
   .card-name { font-weight: 600; }
+  .card-location { font-size: 0.9rem; color: var(--text); }
   .card-meta { font-size: 0.85rem; color: var(--text-secondary); }
 </style>

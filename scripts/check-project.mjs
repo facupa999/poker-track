@@ -35,6 +35,11 @@ const functionsPackage = readJson('functions/package.json')
 const firebase = readJson('firebase.json')
 readJson('firestore.indexes.json')
 const manifest = readJson('public/manifest.json')
+const indexHtml = readFileSync(join(root, 'index.html'), 'utf8')
+
+requireFile('functions/.env.example', 'Configuración de App Check para Functions')
+requireFile('scripts/setup-budget-alert.ps1', 'Configuración de presupuesto')
+requireFile('OPERATIONS.md', 'Guía operativa')
 
 for (const script of ['build', 'test', 'test:rules', 'check', 'deploy']) {
   if (!packageJson?.scripts?.[script]) errors.push(`package.json: falta el script ${script}`)
@@ -71,11 +76,15 @@ if (!Array.isArray(manifest?.icons) || manifest.icons.length === 0) {
     requireFile(join('public', icon.src.slice(1)), 'Icono PWA')
   }
 }
+if (!/<link\s+rel=["']manifest["']\s+href=["']\/manifest\.json["']\s*\/?>/i.test(indexHtml)) {
+  errors.push('index.html: falta enlazar /manifest.json')
+}
 
 for (const file of [
   ...javascriptFiles('src'),
   ...javascriptFiles('functions'),
   ...javascriptFiles('scripts'),
+  join(root, 'public', 'firebase-messaging-sw.js'),
   join(root, 'vite.config.js'),
   join(root, 'svelte.config.js'),
 ]) {

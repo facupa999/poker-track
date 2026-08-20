@@ -17,7 +17,10 @@
   --border: #e5e7eb;
   --success: #27ae60;
   --warning: #f59e0b;
+  --warning-text: #92400e;
   --danger: #ef4444;
+  --link: #1d4ed8;
+  --focus: #2563eb;
   --radius-sm: 6px;
   --radius: 10px;
   --radius-lg: 16px;
@@ -47,7 +50,10 @@
   --border: #27272a;
   --success: #22c55e;
   --warning: #eab308;
+  --warning-text: #fde68a;
   --danger: #ef4444;
+  --link: #93c5fd;
+  --focus: #60a5fa;
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
   --shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
   --shadow-lg: 0 4px 16px rgba(0, 0, 0, 0.5);
@@ -81,7 +87,7 @@ input, button, select, textarea {
 }
 
 a {
-  color: #3b82f6;
+  color: var(--link);
   text-decoration: none;
 }
 
@@ -89,6 +95,11 @@ button {
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
+}
+
+:where(button, input, select, textarea, a):focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }
 
 :where(button, input, select, textarea) {

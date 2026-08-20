@@ -16,16 +16,28 @@ service cloud.firestore {
         && session(sessionId).data.createdBy == request.auth.uid;
     }
 
-    function isActiveSession(sessionId) {
-      return session(sessionId).data.status == 'active';
-    }
-
     function hasOnlyKeys(data, keys) {
       return data.keys().hasOnly(keys);
     }
 
+    function hasAllKeys(data, keys) {
+      return data.keys().hasAll(keys);
+    }
+
     match /users/{userId} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
+
+      match /devices/{deviceId} {
+        allow read, delete: if request.auth != null && request.auth.uid == userId;
+        allow create, update: if request.auth != null
+          && request.auth.uid == userId
+          && hasOnlyKeys(request.resource.data, ['token', 'updatedAt'])
+          && hasAllKeys(request.resource.data, ['token', 'updatedAt'])
+          && request.resource.data.token is string
+          && request.resource.data.token.size() > 20
+          && request.resource.data.token.size() <= 1000
+          && request.resource.data.updatedAt == request.time;
+      }
     }
 
     match /publicProfiles/{userId} {
@@ -52,74 +64,27 @@ service cloud.firestore {
 
     match /buyins/{buyinId} {
       allow read: if request.auth != null && isSessionMember(resource.data.sessionId);
-      allow create: if request.auth != null
-        && isActiveSession(request.resource.data.sessionId)
-        && hasOnlyKeys(request.resource.data, [
-          'sessionId', 'playerId', 'playerDisplayName', 'amount', 'createdAt',
-          'status', 'confirmedAt', 'addedBy', 'cancelReason'
-        ])
-        && request.resource.data.amount is int
-        && request.resource.data.amount > 0
-        && request.resource.data.playerDisplayName is string
-        && request.resource.data.cancelReason == null
-        && (
-          // Jugador registrado: solo puede solicitar su propia compra.
-          (request.resource.data.playerId == request.auth.uid
-            && request.auth.uid in session(request.resource.data.sessionId).data.playerIds
-            && request.resource.data.addedBy == request.auth.uid
-            && request.resource.data.status == 'pending'
-            && request.resource.data.confirmedAt == null)
-          // Admin que juega: su compra se confirma automáticamente.
-          || (isSessionCreator(request.resource.data.sessionId)
-            && request.resource.data.playerId == request.auth.uid
-            && request.resource.data.addedBy == request.auth.uid
-            && request.resource.data.status == 'confirmed'
-            && request.resource.data.confirmedAt is timestamp)
-          // Invitado: solo el admin puede registrarlo y queda confirmado.
-          || (isSessionCreator(request.resource.data.sessionId)
-            && request.resource.data.playerId in session(request.resource.data.sessionId).data.playerKeys
-            && !(request.resource.data.playerId in session(request.resource.data.sessionId).data.playerIds)
-            && request.resource.data.addedBy == request.auth.uid
-            && request.resource.data.status == 'confirmed'
-            && request.resource.data.confirmedAt is timestamp)
-        );
-      allow update: if request.auth != null
-        && isActiveSession(resource.data.sessionId)
-        && (
-          // El admin decide las solicitudes pendientes.
-          (isSessionCreator(resource.data.sessionId)
-            && resource.data.status == 'pending'
-            && request.resource.data.status in ['confirmed', 'rejected']
-            && request.resource.data.confirmedAt is timestamp
-            && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['status', 'confirmedAt']))
-          // Una compra confirmada solo se anula, con motivo.
-          || (isSessionCreator(resource.data.sessionId)
-            && resource.data.status == 'confirmed'
-            && request.resource.data.status == 'cancelled'
-            && request.resource.data.cancelReason is string
-            && request.resource.data.cancelReason.size() > 0
-            && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['status', 'cancelReason']))
-        );
-      allow delete: if false;
+      // Altas, resoluciones y cancelaciones pasan por callables transaccionales.
+      allow create, update, delete: if false;
     }
 
     match /cashouts/{cashoutId} {
       allow read: if request.auth != null && isSessionMember(resource.data.sessionId);
-      allow create: if request.auth != null
-        && isSessionCreator(request.resource.data.sessionId)
-        && isActiveSession(request.resource.data.sessionId)
-        && hasOnlyKeys(request.resource.data, ['sessionId', 'playerId', 'amount', 'createdAt', 'addedBy'])
-        && request.resource.data.addedBy == request.auth.uid
-        && request.resource.data.playerId in session(request.resource.data.sessionId).data.playerKeys
-        && request.resource.data.amount is int
-        && request.resource.data.amount > 0;
-      // El cliente reemplaza el conjunto completo en un batch mediante create/delete.
-      allow update: if false;
-      allow delete: if request.auth != null
-        && isSessionCreator(resource.data.sessionId)
-        && isActiveSession(resource.data.sessionId);
+      // El conjunto completo se reemplaza en una transacción desde Functions.
+      allow create, update, delete: if false;
+    }
+
+    match /buyinRequests/{requestId} {
+      // Locks internos para limitar pendientes y frecuencia de solicitudes.
+      allow read, write: if false;
+    }
+
+    match /rateLimits/{rateLimitId} {
+      allow read, write: if false;
+    }
+
+    match /functionEvents/{eventId} {
+      allow read, write: if false;
     }
 
     match /settlements/{settlementId} {

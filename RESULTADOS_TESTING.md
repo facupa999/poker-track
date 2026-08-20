@@ -5,20 +5,21 @@ Fecha: 02/08/2026
 
 ## Cambios locales validados — 20/08/2026
 
-Los cambios de entrada base, lugares sorteados y jugadores agregados durante una partida todavía no fueron desplegados.
+R1, F1, U1, N1 y B1, junto con el nombre automático por fecha/hora y el lugar opcional `Casa de X`, todavía no fueron desplegados.
 
 | Verificación | Resultado | Detalle |
 |---|---|---|
-| `npm.cmd test` | ✅ Passed | 9 pruebas: 5 de liquidación, 2 de asignación de lugares y 2 de entrada promedio. |
-| `npm.cmd run test:rules` | ✅ Passed | 22 pruebas de Firestore y Storage Rules. |
+| `npm.cmd test` | ✅ Passed | 24 pruebas unitarias: incluye identidad canónica, IDs de invitados en servidor, rate limits y deltas del pozo. |
+| `npm.cmd run test:rules` | ✅ Passed | 24 pruebas de Firestore y Storage Rules, incluidos recursos internos de cuotas y eventos. |
 | `npm.cmd run check:svelte` | ✅ Passed | 0 errores y 0 advertencias. |
 | Auditoría de dependencias | ✅ Passed | 0 vulnerabilidades en la aplicación y 0 en Functions. `firebase-admin` 14.3.0 y `uuid` 11.1.1. |
-| `npm.cmd run build` | ✅ Passed | Bundle de producción generado correctamente. |
-| Sintaxis y estructura | ✅ Passed | `npm.cmd run check:project` sin errores y módulo de Functions cargado correctamente. |
+| `npm.cmd run build` | ✅ Passed | Bundle de producción generado correctamente; queda el aviso no bloqueante del chunk principal mayor a 500 kB. |
+| Sintaxis y estructura | ✅ Passed | `npm.cmd run check:project` sin errores; también valida el enlace al manifiesto y la sintaxis del service worker. |
+| Navegador local a 360 px | ✅ Passed | Login accesible, manifiesto enlazado y sin desborde horizontal (`scrollWidth = viewportWidth = 360`). |
 
-Functions nuevas pendientes de publicar: `createSession`, `addPlayersToSession` y `notifyPlayersAdded`.
+Functions nuevas pendientes de publicar: `createBuyin`, `resolveBuyin`, `cancelBuyin` y `replaceCashouts`; también se actualizan las Functions de sesión, cierre y notificaciones.
 
-La entrada promedio y la navegación desde notificaciones también están implementadas localmente. El service worker pasó la validación de sintaxis; el clic real de una notificación queda incluido en las pruebas manuales pendientes.
+La instalación en Android/Chromium y el clic real de una notificación quedan incluidos en las pruebas manuales de dispositivo, porque requieren el origen publicado y permisos push reales.
 
 ## Validación automatizada
 
