@@ -112,9 +112,9 @@ describe('Firestore rules', () => {
     await assertFails(getDoc(doc(outsiderDb, 'sessions/session-1')))
   })
 
-  it('valida estrictamente la creaci\u00f3n de una partida', async () => {
+  it('reserva la creación de partidas a Cloud Functions', async () => {
     const adminDb = testEnv.authenticatedContext('admin').firestore()
-    await assertSucceeds(setDoc(doc(adminDb, 'sessions/valid'), session))
+    await assertFails(setDoc(doc(adminDb, 'sessions/valid'), session))
     await assertFails(setDoc(doc(adminDb, 'sessions/spoofed'), { ...session, createdBy: 'player' }))
     await assertFails(setDoc(doc(adminDb, 'sessions/pot'), { ...session, totalPot: 100 }))
     await assertFails(setDoc(doc(adminDb, 'sessions/extra'), { ...session, privateToken: 'secret' }))

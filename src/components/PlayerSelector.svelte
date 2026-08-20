@@ -1,7 +1,7 @@
 <script>
   import { getAllPlayers } from '../lib/services/playerService.js'
 
-  let { selectedPlayers = $bindable([]) } = $props()
+  let { selectedPlayers = $bindable([]), excludedPlayers = [] } = $props()
 
   let registered = $state([])
   let search = $state('')
@@ -14,7 +14,10 @@
     loadError = ''
     getAllPlayers()
       .then((players) => {
-        registered = players.filter((p) => !selectedPlayers.some((sp) => sp.userId === p.id))
+        registered = players.filter((p) =>
+          !selectedPlayers.some((sp) => sp.userId === p.id) &&
+          !excludedPlayers.some((excluded) => excluded.userId === p.id)
+        )
       })
       .catch(() => { loadError = 'Error al cargar jugadores' })
       .finally(() => { loading = false })
@@ -41,7 +44,8 @@
     selectedPlayers = selectedPlayers.filter((_, i) => i !== idx)
     if (removed.userId) {
       const player = registered.find((p) => p.id === removed.userId)
-      if (!player) registered = [...registered, { id: removed.userId, displayName: removed.displayName }]
+      const isExcluded = excludedPlayers.some((excluded) => excluded.userId === removed.userId)
+      if (!player && !isExcluded) registered = [...registered, { id: removed.userId, displayName: removed.displayName }]
     }
   }
 

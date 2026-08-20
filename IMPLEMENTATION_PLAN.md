@@ -1,6 +1,6 @@
 # Poker Cash Tracker — Estado de implementación
 
-Actualizado: 02/08/2026. La versión actual está desplegada en https://poker-track-ebb4e.web.app.
+Actualizado: 20/08/2026. Los cambios de lugares, entrada base y altas tardías están implementados localmente y pendientes de despliegue. La versión publicada previamente sigue disponible en https://poker-track-ebb4e.web.app.
 
 ## Arquitectura vigente
 
@@ -14,9 +14,13 @@ Actualizado: 02/08/2026. La versión actual está desplegada en https://poker-tr
 - Registro por email/contraseña y Google; perfiles públicos mínimos para el selector y datos privados en `users`.
 - Perfil editable con nombre visible y foto privada opcional en Firebase Storage.
 - Sesiones múltiples: el creador se incorpora automáticamente como jugador y admin; se admiten registrados e invitados con identificadores únicos.
+- Al crear una sesión, se sortean lugares consecutivos del 1 al total y se registra una entrada base confirmada de $4.000 para cada jugador inicial.
+- El admin puede agregar registrados o invitados mientras la sesión está activa. El nuevo jugador recibe un lugar aleatorio dentro del orden actualizado y no recibe entrada base automática.
 - Buy-ins: cada jugador registrado carga únicamente su propia solicitud; el admin confirma o rechaza. La compra propia del admin y las de invitados se confirman automáticamente.
 - Push FCM para invitación a sesión, solicitud de compra al admin y resolución al jugador.
 - Datos en tiempo real para sesiones, buy-ins, cash-outs, settlements, dashboard e historial.
+- Resumen de pozo con entrada promedio calculada entre jugadores que ya tienen compras confirmadas.
+- Las notificaciones llevan directamente al detalle de la partida al hacer clic, tanto con la app abierta como desde segundo plano.
 - Cash-outs editables mientras la sesión está activa; cierre mediante Cloud Function callable que valida pendientes, total del pozo y genera settlements en una transacción.
 - Liquidación greedy, marcado de pagos, historial, estadísticas, exportación CSV y tema oscuro.
 
@@ -24,10 +28,10 @@ Actualizado: 02/08/2026. La versión actual está desplegada en https://poker-tr
 
 | Recurso | Responsabilidad |
 |---|---|
-| `sessions` | Incluye `adminDisplayName`, `playerIds`, `playerKeys` y `totalPot`; el pozo se sincroniza desde Functions. |
+| `sessions` | Incluye `adminDisplayName`, `playerIds`, `playerKeys`, `totalPot` y `players[].seatNumber`; el pozo se sincroniza desde Functions. |
 | `buyins` | Registrados crean solo su propio `pending`; admin resuelve; invitados se crean `confirmed`. |
 | `settlements` | Solo los crea la Function `finalizeSession`; admin, pagador o receptor pueden marcarlos pagados. |
-| Functions | `notifySessionInvite`, `notifyBuyinRequest`, `notifyBuyinResolution`, `syncTotalPot` y `finalizeSession`. |
+| Functions | `createSession`, `addPlayersToSession`, `notifySessionInvite`, `notifyPlayersAdded`, `notifyBuyinRequest`, `notifyBuyinResolution`, `syncTotalPot` y `finalizeSession`. |
 | Migración | `functions/scripts/migrate-active-sessions.js` corrige únicamente sesiones activas. |
 
 ## Operación y verificación
@@ -38,7 +42,8 @@ Actualizado: 02/08/2026. La versión actual está desplegada en https://poker-tr
 - `npm.cmd run deploy` despliega Hosting, Firestore/Storage Rules y Functions.
 - Desde `functions/`, ejecutar primero `npm.cmd run migrate:active:dry-run` y luego `npm.cmd run migrate:active` con credenciales de Firebase Admin.
 
-## Mantenimiento pendiente
+## Despliegue y mantenimiento pendiente
 
-- Actualizar Cloud Functions de Node.js 20 a Node.js 22 antes del retiro anunciado por Firebase para el 30/10/2026.
+- Desplegar juntos Hosting, Functions y Firestore Rules para activar el nuevo flujo; la creación de sesiones ahora se realiza exclusivamente mediante `createSession`.
+- El código de Functions ya configura Node.js 22; confirmar el runtime después del próximo despliegue.
 - Ejecutar los casos manuales de FCM, perfil y flujo de dos dispositivos de `TESTING.md` después de cambios de infraestructura.

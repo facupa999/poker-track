@@ -6,7 +6,7 @@ export function sessionToCSV({ session, buyins, cashouts, transfers }) {
   rows.push(`Fecha,${session.createdAt?.toDate ? new Intl.DateTimeFormat('es-AR').format(session.createdAt.toDate()) : ''}`)
   rows.push('')
 
-  rows.push('Jugador,Tipo,Compras (ARS),Total Compra,Cashout (ARS),Neto')
+  rows.push('Lugar,Jugador,Tipo,Compras (ARS),Total Compra,Cashout (ARS),Neto')
 
   for (const p of session.players) {
     const id = p.userId || p.playerId || p.displayName
@@ -18,7 +18,7 @@ export function sessionToCSV({ session, buyins, cashouts, transfers }) {
     const net = totalCashout - totalBuyin
     const type = p.userId ? 'Registrado' : 'Invitado'
 
-    rows.push(`"${p.displayName}",${type},"${buyinList}",${totalBuyin},${totalCashout},${net}`)
+    rows.push(`${p.seatNumber || ''},"${p.displayName}",${type},"${buyinList}",${totalBuyin},${totalCashout},${net}`)
   }
 
   rows.push('')

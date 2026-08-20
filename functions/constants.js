@@ -1,0 +1,1 @@
+export const INITIAL_BUYIN_AMOUNT = 4000

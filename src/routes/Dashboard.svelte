@@ -34,7 +34,6 @@
     try {
       const id = await createSession({
         name: sessionName,
-        createdBy: auth.currentUser.uid,
         adminDisplayName: auth.currentUser.displayName || 'Jugador',
         players: selectedPlayers,
       })
@@ -101,6 +100,7 @@
     <div class="modal" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={() => {}}>
       <h2>Nueva partida</h2>
       <input type="text" bind:value={sessionName} placeholder="Nombre de la partida (opcional)" />
+      <p class="creation-note">Al crearla se sortean los lugares y se carga automáticamente la entrada base a cada jugador.</p>
       <PlayerSelector bind:selectedPlayers />
       <div class="modal-actions">
         <button class="btn-secondary" onclick={() => showModal = false}>Cancelar</button>
@@ -231,6 +231,7 @@
   }
 
   .modal h2 { margin: 0; font-size: 1.15rem; }
+  .creation-note { margin: 0; color: var(--text-secondary); font-size: 0.9rem; }
 
   .modal input[type="text"] {
     padding: 0.65rem;

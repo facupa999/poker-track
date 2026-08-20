@@ -10,6 +10,11 @@
 ## Sesiones y dashboard
 
 - Crear una sesión sin seleccionarse: el creador debe aparecer automáticamente como jugador y admin.
+- Al crear una sesión, todos los jugadores deben recibir una compra confirmada de $4.000 y lugares únicos del 1 al total de jugadores.
+- Como admin, agregar un jugador registrado y uno invitado durante la partida: deben recibir un lugar sorteado, pero ninguna compra automática.
+- Confirmar que un jugador registrado agregado durante la partida pueda abrirla y solicitar su propia compra.
+- Confirmar que el jugador registrado agregado durante la partida reciba la notificación de invitación correspondiente.
+- Verificar que debajo del pozo figure la entrada promedio de jugadores con compras confirmadas y que un jugador tardío con $0 no reduzca ese valor.
 - La tarjeta activa debe mostrar nombre, fecha, cantidad de jugadores y admin.
 - Crear dos sesiones activas y comprobar que aparecen sin recargar; al cerrar una debe desaparecer del dashboard y aparecer en Historial.
 - Crear una sesión con dos invitados de igual nombre: sus compras, cash-outs y transferencias deben mantenerse separados.
@@ -22,6 +27,7 @@
 - Como admin, cargar una compra de invitado: debe quedar confirmada de inmediato y nunca bloquear el cierre.
 - Crear una sesión con otro registrado que tenga FCM configurado: debe recibir la notificación de invitación.
 - Repetir los casos de push con la app en primer plano y segundo plano.
+- Hacer clic en cada notificación: debe enfocar o abrir la app directamente en la partida indicada.
 
 ## Cierre, liquidación y permisos
 
@@ -34,7 +40,7 @@
 
 ## Comandos automáticos
 
-- `npm.cmd test` ejecuta las pruebas del algoritmo de liquidación.
+- `npm.cmd test` ejecuta las pruebas del algoritmo de liquidación y de asignación de lugares.
 - `npm.cmd run test:rules` inicia Firestore Emulator y prueba los permisos críticos.
 - `npm.cmd run build` valida la compilación de producción.
 

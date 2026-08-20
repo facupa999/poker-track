@@ -29,11 +29,15 @@ Software web mobile-first para trackear entradas de dinero en partidas de poker 
 - **Jugadores registrados:** se dan de alta ellos mismos (nombre, email, contraseña). Quedan guardados para futuras partidas
 - **Jugadores invitados:** el admin los crea al vuelo (solo un nombre visible). No persisten globalmente, solo existen dentro de la sesión
 - Al crear una sesión, el admin puede mezclar ambos tipos
+- Mientras la sesión está activa, el admin puede agregar jugadores registrados o invitados que lleguen tarde o no hayan sido anunciados
 
 ### 3.3 Sesiones de poker
 - **Cualquier usuario registrado** puede crear una sesión desde su celular
 - Al crear: nombre opcional, selecciona jugadores registrados + agrega jugadores invitados (solo nombre)
 - El creador es automáticamente el **admin de esa sesión**
+- Al crearla, se sortea un lugar único para cada jugador, numerado del 1 al total
+- Cada jugador inicial recibe automáticamente una entrada base confirmada de $4.000
+- Un jugador agregado durante la partida recibe un lugar aleatorio dentro del nuevo orden, pero no recibe la entrada base automática
 - Estado: `active` | `closed`
 - **Multiples sesiones activas simultáneas** — cada jugador ve en su dashboard las sesiones en las que participa
 - Historial de sesiones anteriores visibles para los participantes
@@ -60,6 +64,7 @@ Software web mobile-first para trackear entradas de dinero en partidas de poker 
 - El admin y los jugadores registrados pueden ver en la app:
   - Tabla con todos los jugadores (registrados + invitados) y sus montos
   - Total de pozo acumulado
+  - Entrada promedio entre jugadores con compras confirmadas, sin contar jugadores que todavía están en $0
   - Quién confirmó (✅) y quién no (⏳)
 - Los datos se actualizan en tiempo real (Firestore realtime listeners)
 
@@ -94,8 +99,8 @@ Software web mobile-first para trackear entradas de dinero en partidas de poker 
 
 1. **Usuario abre la app** → login/registro
 2. **Dashboard:** ve lista de sesiones activas donde participa. Botón "Nueva partida"
-3. **Crea una partida:** selecciona jugadores registrados + escribe nombres de invitados. Pone nombre opcional → se crea la sesión, él es admin
-4. **Durante la partida (admin):** recibe solicitudes de compra de los registrados y las confirma/rechaza. Para invitados carga la compra, que queda confirmada automáticamente
+3. **Crea una partida:** selecciona jugadores registrados + escribe nombres de invitados. Pone nombre opcional → se crea la sesión, él es admin, se sortean los lugares y se carga la entrada base
+4. **Durante la partida (admin):** puede agregar jugadores tardíos; además recibe solicitudes de compra de los registrados y las confirma/rechaza. Para invitados carga la compra, que queda confirmada automáticamente
 5. **Durante la partida (jugador registrado):** carga una compra solo para sí mismo, el admin recibe una push y luego ve si fue confirmada o rechazada. Ve la tabla con todos los montos
 6. **Jugador invitado:** no usa la app. El admin le avisa en persona. Su nombre aparece en la tabla igual
 7. **Cierre:** admin ingresa cash-out de cada jugador → sistema calcula netos → muestra transferencias mínimas
@@ -117,6 +122,7 @@ Software web mobile-first para trackear entradas de dinero en partidas de poker 
 
 ### 6.3 Sesión activa (admin)
 - Lista de jugadores con montos
+- Lugar sorteado de cada jugador y botón para agregar jugadores durante la partida
 - Botón "Agregar compra de invitado" → modal/formulario
 - Selector de jugador invitado + monto
   - Indicador y acciones de confirmación (confirmar/rechazar solicitudes pendientes)
@@ -157,6 +163,7 @@ sessions/{sessionId}
       - userId: string | null (null si es invitado)
       - playerId: string (solo invitado)
       - displayName: string
+      - seatNumber: number (lugar consecutivo desde 1)
   - playerIds: [userId] (participantes registrados)
   - playerKeys: [string] (IDs de registrados e invitados)
   - totalPot: number
@@ -234,9 +241,20 @@ Las siguientes decisiones están aplicadas al código y prevalecen sobre el text
 - El cierre valida que no haya compras pendientes y que el total de cash-outs coincida con el pozo confirmado; luego guarda settlements y cierra la sesión en una única transacción.
 - Tras el cierre no se admiten cambios en buy-ins ni cash-outs. Un settlement solo puede marcarse pagado por admin, pagador o receptor.
 - FCM muestra mensajes tanto en segundo plano como con la app abierta: avisa invitaciones de sesión, solicitudes de compra al admin y resoluciones al jugador.
+- Al hacer clic en una notificación, la app abre o enfoca directamente el detalle de la sesión indicada.
 - El cierre se realiza exclusivamente mediante una Cloud Function callable, que valida el pozo y genera settlements de forma atómica. Firestore no admite cierres ni settlements directos desde el cliente.
 - El total del pozo se sincroniza desde Cloud Functions a partir de los buy-ins confirmados.
 - El creador se incorpora automáticamente a los jugadores de la sesión; las tarjetas activas muestran fecha y admin, y sesión, buy-ins, cash-outs y settlements usan listeners en tiempo real.
 - El perfil permite editar el nombre visible y una foto privada opcional en Firebase Storage.
 - El script de migración de sesiones activas se ejecutó en producción el 02/08/2026: actualizó 5 sesiones, sin invitados pendientes ni casos ambiguos; el historial cerrado no se modificó.
 - Las reglas de Firestore y Storage, Hosting y las Functions actuales fueron desplegadas el 02/08/2026. Las Functions obsoletas `notifyBuyin` y `notifyRejected` fueron eliminadas.
+
+## 11. Cambios implementados localmente — 20/08/2026
+
+- La creación de sesiones pasa por la Cloud Function callable `createSession`; Firestore Rules ya no permite crearlas directamente desde el cliente.
+- La entrada base inicial está definida por `INITIAL_BUYIN_AMOUNT` y actualmente vale $4.000. Se crea confirmada para todos los jugadores iniciales, incluido el admin.
+- Los jugadores iniciales reciben lugares sorteados y consecutivos mediante `players[].seatNumber`.
+- El admin puede agregar registrados o invitados mediante `addPlayersToSession`. Se inserta cada jugador en una posición aleatoria del nuevo orden y se renumeran los lugares.
+- Los jugadores agregados durante la partida no reciben una entrada automática; empiezan con total $0 hasta que se carga su compra.
+- Un registrado agregado durante la partida obtiene acceso a la sesión y recibe una notificación mediante `notifyPlayersAdded`.
+- Estos cambios están validados localmente y pendientes de desplegar junto con Hosting, Functions y Firestore Rules.

@@ -1,5 +1,6 @@
 <script>
   import { confirmBuyin, rejectBuyin, cancelBuyin } from '../lib/services/buyinService.js'
+  import { calculateAverageEntry } from '../lib/utils/playerTotals.js'
 
   let { players, buyins, currentUserId, isAdmin } = $props()
 
@@ -13,6 +14,7 @@
   )
 
   let totalPot = $derived(rows.reduce((s, r) => s + r.total, 0))
+  let averageEntry = $derived(calculateAverageEntry(rows.map((row) => row.total)))
   let actionError = $state('')
 
   async function resolveBuyin(buyin, action) {
@@ -32,6 +34,7 @@
     <div class="player-card">
       <div class="card-header">
         <span class="name">
+          {#if row.seatNumber}<span class="seat">Lugar {row.seatNumber}</span>{/if}
           {row.displayName}
           {#if !row.userId}<span class="badge">inv</span>{/if}
           {#if isAdmin && row.pending.length > 0}
@@ -88,9 +91,15 @@
     </div>
   {/each}
 
-  <div class="pot-row">
-    <span>Pozo total</span>
-    <strong>${totalPot.toLocaleString()}</strong>
+  <div class="pot-summary">
+    <div class="pot-row">
+      <span>Pozo total</span>
+      <strong>${totalPot.toLocaleString()}</strong>
+    </div>
+    <div class="average-row">
+      <span>Entrada promedio</span>
+      <strong>${averageEntry.toLocaleString()}</strong>
+    </div>
   </div>
 </div>
 
@@ -126,6 +135,14 @@
     color: var(--text-secondary);
     background: var(--surface-alt);
     padding: 0.1rem 0.35rem;
+    border-radius: 4px;
+  }
+
+  .seat {
+    font-size: 0.72rem;
+    color: white;
+    background: var(--primary);
+    padding: 0.15rem 0.4rem;
     border-radius: 4px;
   }
 
@@ -179,18 +196,18 @@
   .no { color: var(--danger); }
   .canc { color: var(--text-secondary); }
 
-  .pot-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 0.75rem 1rem;
+  .pot-summary {
     background: var(--primary);
     color: white;
     border-radius: var(--radius);
-    font-size: 1rem;
+    overflow: hidden;
   }
 
+  .pot-row, .average-row { display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1rem; }
+  .pot-row { font-size: 1rem; }
   .pot-row strong { font-size: 1.15rem; }
+  .average-row { border-top: 1px solid rgba(255,255,255,0.2); font-size: 0.9rem; }
+  .average-row strong { font-size: 1rem; }
 
   .admin-pending { display: flex; flex-direction: column; gap: 0.4rem; color: var(--text-secondary); font-size: 0.85rem; }
 

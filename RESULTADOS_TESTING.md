@@ -3,6 +3,23 @@
 App: https://poker-track-ebb4e.web.app
 Fecha: 02/08/2026
 
+## Cambios locales validados — 20/08/2026
+
+Los cambios de entrada base, lugares sorteados y jugadores agregados durante una partida todavía no fueron desplegados.
+
+| Verificación | Resultado | Detalle |
+|---|---|---|
+| `npm.cmd test` | ✅ Passed | 9 pruebas: 5 de liquidación, 2 de asignación de lugares y 2 de entrada promedio. |
+| `npm.cmd run test:rules` | ✅ Passed | 22 pruebas de Firestore y Storage Rules. |
+| `npm.cmd run check:svelte` | ✅ Passed | 0 errores y 0 advertencias. |
+| Auditoría de dependencias | ✅ Passed | 0 vulnerabilidades en la aplicación y 0 en Functions. `firebase-admin` 14.3.0 y `uuid` 11.1.1. |
+| `npm.cmd run build` | ✅ Passed | Bundle de producción generado correctamente. |
+| Sintaxis y estructura | ✅ Passed | `npm.cmd run check:project` sin errores y módulo de Functions cargado correctamente. |
+
+Functions nuevas pendientes de publicar: `createSession`, `addPlayersToSession` y `notifyPlayersAdded`.
+
+La entrada promedio y la navegación desde notificaciones también están implementadas localmente. El service worker pasó la validación de sintaxis; el clic real de una notificación queda incluido en las pruebas manuales pendientes.
+
 ## Validación automatizada
 
 | Verificación | Resultado | Detalle |
@@ -31,6 +48,6 @@ Fecha: 02/08/2026
 - Subida, reemplazo y eliminación de foto privada de perfil.
 - Cierre de sesión desde la interfaz y marcado de una transferencia por cada rol permitido.
 
-## Nota operativa
+## Nota operativa del despliegue anterior
 
-Firebase advierte que Node.js 20 para Cloud Functions será retirado el 30/10/2026. La versión desplegada funciona, pero debe migrarse a Node.js 22 antes de esa fecha.
+El código actual ya configura Node.js 22 para Cloud Functions. El próximo despliegue debe incluir Functions, Firestore Rules y Hosting para que la creación segura de partidas y las altas tardías queden disponibles juntas.

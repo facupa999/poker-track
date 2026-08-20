@@ -1,6 +1,6 @@
 <script>
   import { push } from 'svelte-spa-router'
-  import { listenSession } from '../lib/services/sessionService.js'
+  import { addPlayersToSession, listenSession } from '../lib/services/sessionService.js'
   import { listenBuyins } from '../lib/services/buyinService.js'
   import { listenCashouts } from '../lib/services/cashoutService.js'
   import { calculateTransfers, finalizeSession, listenSettlements } from '../lib/services/settlementService.js'
@@ -9,6 +9,7 @@
   import PlayerTable from '../components/PlayerTable.svelte'
   import CashoutForm from '../components/CashoutForm.svelte'
   import TransferList from '../components/TransferList.svelte'
+  import PlayerSelector from '../components/PlayerSelector.svelte'
   import { sessionToCSV, downloadCSV } from '../lib/utils/csv.js'
 
   let { params } = $props()
@@ -23,6 +24,10 @@
   let unsubscribers = []
   let finalizing = $state(false)
   let finalizeError = $state('')
+  let showAddPlayers = $state(false)
+  let latePlayers = $state([])
+  let addingPlayers = $state(false)
+  let addPlayersError = $state('')
 
   let isAdmin = $derived(session && auth.currentUser && session.createdBy === auth.currentUser.uid)
   let isParticipant = $derived(session && auth.currentUser &&
@@ -92,6 +97,21 @@
     const hasPending = buyins.some((b) => b.status === 'pending')
     return !hasPending
   }
+
+  async function handleAddPlayers() {
+    if (latePlayers.length === 0) return
+    addingPlayers = true
+    addPlayersError = ''
+    try {
+      await addPlayersToSession({ sessionId: session.id, players: latePlayers })
+      latePlayers = []
+      showAddPlayers = false
+    } catch (error) {
+      addPlayersError = error.message || 'No se pudieron agregar los jugadores'
+    } finally {
+      addingPlayers = false
+    }
+  }
 </script>
 
 <div class="view">
@@ -119,6 +139,13 @@
         currentUserId={auth.currentUser.uid}
         {isAdmin}
       />
+
+      {#if isAdmin && phase === 'active'}
+        <button
+          class="add-player-btn"
+          onclick={() => { latePlayers = []; addPlayersError = ''; showAddPlayers = true }}
+        >+ Agregar jugador durante la partida</button>
+      {/if}
 
       {#if phase === 'active' && currentPlayer}
         <BuyinForm
@@ -174,6 +201,28 @@
   </main>
 </div>
 
+{#if showAddPlayers}
+  <div
+    class="overlay"
+    role="presentation"
+    onclick={() => !addingPlayers && (showAddPlayers = false)}
+    onkeydown={(event) => event.key === 'Escape' && !addingPlayers && (showAddPlayers = false)}
+  >
+    <div class="modal" role="dialog" aria-modal="true" tabindex="-1" onclick={(event) => event.stopPropagation()} onkeydown={() => {}}>
+      <h2>Agregar durante la partida</h2>
+      <p>El lugar se sortea al agregarlo. A los jugadores que llegan tarde no se les carga la entrada base.</p>
+      <PlayerSelector bind:selectedPlayers={latePlayers} excludedPlayers={session?.players || []} />
+      {#if addPlayersError}<p class="error-inline">{addPlayersError}</p>{/if}
+      <div class="modal-actions">
+        <button class="secondary" onclick={() => showAddPlayers = false} disabled={addingPlayers}>Cancelar</button>
+        <button class="confirm-add" onclick={handleAddPlayers} disabled={latePlayers.length === 0 || addingPlayers}>
+          {addingPlayers ? 'Agregando...' : 'Agregar'}
+        </button>
+      </div>
+    </div>
+  </div>
+{/if}
+
 <style>
   .view { display: flex; flex-direction: column; min-height: 100dvh; }
   header { display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1rem; padding-top: calc(0.75rem + var(--safe-t)); background: var(--primary); color: white; }
@@ -189,4 +238,13 @@
   .warning { font-size: 0.85rem; color: var(--warning); text-align: center; background: var(--warning-bg); padding: 0.5rem; border-radius: var(--radius-sm); }
   .close-btn { padding: 0.75rem; background: var(--accent); color: white; border: none; border-radius: var(--radius-sm); font-size: 1rem; font-weight: 600; cursor: pointer; }
   .secondary { padding: 0.6rem; background: var(--surface-alt); color: var(--text); border: none; border-radius: var(--radius-sm); font-size: 0.95rem; cursor: pointer; }
+  .add-player-btn { padding: 0.65rem; background: var(--surface); color: var(--primary); border: 1px solid var(--primary); border-radius: var(--radius-sm); font-size: 0.95rem; font-weight: 600; cursor: pointer; }
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 100; padding: 1rem; }
+  .modal { background: var(--surface); border-radius: var(--radius-lg); padding: 1.5rem; width: 100%; max-width: 480px; max-height: 90dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 1rem; }
+  .modal h2 { margin: 0; font-size: 1.15rem; }
+  .modal p { margin: 0; color: var(--text-secondary); font-size: 0.9rem; }
+  .modal-actions { display: flex; gap: 0.75rem; justify-content: flex-end; }
+  .confirm-add { padding: 0.6rem 1.2rem; background: var(--primary); color: white; border: none; border-radius: var(--radius-sm); font-size: 0.95rem; font-weight: 600; cursor: pointer; }
+  .confirm-add:disabled, .secondary:disabled { opacity: 0.5; }
+  .error-inline { color: var(--danger) !important; background: var(--danger-bg); padding: 0.6rem; border-radius: var(--radius-sm); }
 </style>

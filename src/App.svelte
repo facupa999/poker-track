@@ -1,5 +1,5 @@
 <script>
-  import Router from 'svelte-spa-router'
+  import Router, { push } from 'svelte-spa-router'
   import { onAuthChange } from './lib/auth.js'
   import PwaInstall from './components/PwaInstall.svelte'
   import { registerSW, requestPermission } from './lib/notifications.js'
@@ -32,10 +32,16 @@
     return onForegroundMessage((payload) => {
       const notification = payload.notification
       if (notification && Notification.permission === 'granted') {
-        new Notification(notification.title, {
+        const visibleNotification = new Notification(notification.title, {
           body: notification.body,
           icon: '/favicon.svg',
+          data: payload.data,
         })
+        visibleNotification.onclick = () => {
+          visibleNotification.close()
+          window.focus()
+          if (payload.data?.sessionId) push(`/session/${payload.data.sessionId}`)
+        }
       }
     })
   })

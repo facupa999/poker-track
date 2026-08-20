@@ -1,7 +1,6 @@
-import { db } from '../firebase.js'
+import { db, functions } from '../firebase.js'
 import {
   collection,
-  addDoc,
   getDoc,
   getDocs,
   doc,
@@ -9,29 +8,21 @@ import {
   where,
   orderBy,
   onSnapshot,
-  serverTimestamp,
 } from 'firebase/firestore'
+import { httpsCallable } from 'firebase/functions'
 
 const col = collection(db, 'sessions')
 
-export async function createSession({ name, createdBy, adminDisplayName, players }) {
-  const creator = { userId: createdBy, displayName: adminDisplayName || 'Jugador' }
-  const sessionPlayers = [creator, ...players.filter((player) => player.userId !== createdBy)]
-  const playerIds = [...new Set(sessionPlayers.filter((p) => p.userId).map((p) => p.userId))]
-  const playerKeys = sessionPlayers.map((p) => p.userId || p.playerId || p.displayName)
-  const ref = await addDoc(col, {
-    name: name || '',
-    createdAt: serverTimestamp(),
-    closedAt: null,
-    status: 'active',
-    createdBy,
-    adminDisplayName: adminDisplayName || 'Jugador',
-    players: sessionPlayers,
-    playerIds,
-    playerKeys,
-    totalPot: 0,
-  })
-  return ref.id
+export async function createSession({ name, adminDisplayName, players }) {
+  const create = httpsCallable(functions, 'createSession')
+  const result = await create({ name, adminDisplayName, players })
+  return result.data.sessionId
+}
+
+export async function addPlayersToSession({ sessionId, players }) {
+  const addPlayers = httpsCallable(functions, 'addPlayersToSession')
+  const result = await addPlayers({ sessionId, players })
+  return result.data.added
 }
 
 export async function getSession(id) {

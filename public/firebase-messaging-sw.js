@@ -16,7 +16,27 @@ messaging.onBackgroundMessage((payload) => {
   self.registration.showNotification(payload.notification.title, {
     body: payload.notification.body,
     icon: '/favicon.svg',
+    data: payload.data,
   })
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const sessionId = event.notification.data?.sessionId
+  const targetUrl = sessionId
+    ? `${self.location.origin}/#/session/${encodeURIComponent(sessionId)}`
+    : `${self.location.origin}/`
+
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windowClients) => {
+      const appClient = windowClients.find((client) => new URL(client.url).origin === self.location.origin)
+      if (appClient) {
+        await appClient.navigate(targetUrl)
+        return appClient.focus()
+      }
+      return clients.openWindow(targetUrl)
+    })
+  )
 })
 
 self.addEventListener('fetch', () => {})
