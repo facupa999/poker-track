@@ -3,9 +3,9 @@
 App: https://poker-track-ebb4e.web.app
 Fecha: 02/08/2026
 
-## Cambios locales validados — 20/08/2026
+## Cambios publicados y validados — 20/08/2026
 
-R1, F1, U1, N1 y B1, junto con el nombre automático por fecha/hora y el lugar opcional `Casa de X`, todavía no fueron desplegados.
+R1, F1, U1, N1 y B1, junto con el nombre automático por fecha/hora y el lugar opcional `Casa de X`, fueron publicados desde el commit `835ab57`.
 
 | Verificación | Resultado | Detalle |
 |---|---|---|
@@ -17,7 +17,7 @@ R1, F1, U1, N1 y B1, junto con el nombre automático por fecha/hora y el lugar o
 | Sintaxis y estructura | ✅ Passed | `npm.cmd run check:project` sin errores; también valida el enlace al manifiesto y la sintaxis del service worker. |
 | Navegador local a 360 px | ✅ Passed | Login accesible, manifiesto enlazado y sin desborde horizontal (`scrollWidth = viewportWidth = 360`). |
 
-Functions nuevas pendientes de publicar: `createBuyin`, `resolveBuyin`, `cancelBuyin` y `replaceCashouts`; también se actualizan las Functions de sesión, cierre y notificaciones.
+Functions publicadas: `createBuyin`, `resolveBuyin`, `cancelBuyin` y `replaceCashouts`; también se actualizaron las Functions de sesión, cierre y notificaciones.
 
 La instalación en Android/Chromium y el clic real de una notificación quedan incluidos en las pruebas manuales de dispositivo, porque requieren el origen publicado y permisos push reales.
 

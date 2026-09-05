@@ -1,6 +1,6 @@
 # Poker Cash Tracker — Estado de implementación
 
-Actualizado: 20/08/2026. R1, F1, U1, N1 y B1 están implementadas localmente y pendientes de despliegue. La versión publicada previamente sigue disponible en https://poker-track-ebb4e.web.app.
+Actualizado: 20/08/2026. R1, F1, U1, N1 y B1 fueron publicadas desde el commit `835ab57` en https://poker-track-ebb4e.web.app.
 
 ## Arquitectura vigente
 
@@ -51,9 +51,9 @@ Actualizado: 20/08/2026. R1, F1, U1, N1 y B1 están implementadas localmente y p
 - `npm.cmd run deploy` despliega Hosting, Firestore/Storage Rules y Functions.
 - Desde `functions/`, ejecutar primero `npm.cmd run migrate:active:dry-run` y luego `npm.cmd run migrate:active` con credenciales de Firebase Admin.
 
-## Despliegue y mantenimiento pendiente
+## Despliegue y mantenimiento
 
-- Desplegar juntos Hosting, Functions y Firestore Rules para activar el nuevo flujo; los clientes anteriores perderán permisos de escritura financiera directa.
+- Despliegue completo realizado el 20/08/2026: Hosting, Functions, Firestore Rules e índices, y Storage Rules.
 - Configurar la clave reCAPTCHA Enterprise, desplegar inicialmente con `ENFORCE_APP_CHECK=false` y activar enforcement después de revisar métricas según `OPERATIONS.md`.
 - Elegir el monto mensual y ejecutar `scripts/setup-budget-alert.ps1`; el repositorio no decide ni modifica unilateralmente el presupuesto de la cuenta.
 - El código de Functions ya configura Node.js 22; confirmar el runtime después del próximo despliegue.

@@ -32,7 +32,7 @@ Ejemplo:
 - [x] **~~R1 — Blindar buy-ins contra bloqueos y abuso~~**
   - Prioridad: crítica.
   - Esfuerzo estimado: medio.
-  - Aplicada: 20/08/2026, implementación local pendiente de commit.
+  - Aplicada: 20/08/2026, commit `835ab57`.
   - [x] Exigir todos los campos obligatorios mediante Functions y bloquear escrituras directas en Firestore Rules.
   - [x] Generar `createdAt` y `confirmedAt` exclusivamente en servidor según el estado.
   - [x] Limitar montos, nombres, motivos y tamaños de identificadores.
@@ -43,7 +43,7 @@ Ejemplo:
 - [x] **~~F1 — Hacer confiable la carga y el cierre financiero~~**
   - Prioridad: crítica.
   - Esfuerzo estimado: medio/alto.
-  - Aplicada: 20/08/2026, implementación local pendiente de commit.
+  - Aplicada: 20/08/2026, commit `835ab57`.
   - [x] Esperar sesión, buy-ins, cash-outs y settlements antes de habilitar acciones.
   - [x] Propagar y mostrar errores de los cuatro listeners en tiempo real.
   - [x] Ofrecer reintento y distinguir carga, error, desconexión y datos completos.
@@ -55,7 +55,7 @@ Ejemplo:
 - [x] **~~N1 — Reparar la instalación PWA y el ciclo de notificaciones~~**
   - Prioridad: alta.
   - Esfuerzo estimado: medio.
-  - Aplicada: 20/08/2026, implementación local pendiente de commit.
+  - Aplicada: 20/08/2026, commit `835ab57`.
   - [x] Enlazar `/manifest.json` desde `index.html`.
   - [x] Validar el manifiesto y el layout en Chromium local; conservar Android publicado como regresión manual de dispositivo.
   - [x] Comprobar soporte antes de inicializar Firebase Messaging.
@@ -69,7 +69,7 @@ Ejemplo:
 - [x] **~~B1 — Endurecer Functions, identidades y controles de costos~~**
   - Prioridad: alta.
   - Esfuerzo estimado: medio.
-  - Aplicada: 20/08/2026, implementación local pendiente de commit.
+  - Aplicada: 20/08/2026, commit `835ab57`.
   - [x] Validar en servidor la existencia de usuarios registrados mediante Firebase Auth.
   - [x] Obtener nombres canónicos desde `publicProfiles` o Auth en lugar de confiar en el cliente.
   - [x] Generar y validar los identificadores de invitados en servidor.
@@ -93,7 +93,7 @@ Ejemplo:
 - [x] **~~U1 — Mejorar experiencia móvil y accesibilidad~~**
   - Prioridad: media.
   - Esfuerzo estimado: medio.
-  - Aplicada: 20/08/2026, implementación local pendiente de commit.
+  - Aplicada: 20/08/2026, commit `835ab57`.
   - [x] Reorganizar la cabecera del dashboard para pantallas estrechas.
   - [x] Mostrar encabezados y una disposición móvil clara en Estadísticas.
   - [x] Permitir zoom eliminando `user-scalable=no`.
