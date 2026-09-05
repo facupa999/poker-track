@@ -45,6 +45,19 @@ export function currentAdminId(session) {
   return session?.adminId || session?.createdBy || ''
 }
 
+export function canCreateBuyinForPlayer(player, actorId, adminId) {
+  if (!player || !actorId) return false
+  return actorId === adminId || player.userId === actorId
+}
+
+export function shouldNotifyAdminAddedBuyin(buyin, session) {
+  return buyin?.status === 'confirmed'
+    && !buyin.isInitial
+    && buyin.addedBy !== buyin.playerId
+    && Array.isArray(session?.playerIds)
+    && session.playerIds.includes(buyin.playerId)
+}
+
 export function playerState(player) {
   return player?.state || 'active'
 }

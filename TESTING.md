@@ -31,8 +31,11 @@
 - Intentar repetir una solicitud pendiente o enviar otra antes de 30 segundos después de resolverla: la Function debe rechazarla.
 - Confirmar que las escrituras directas de compras y cash-outs desde el cliente sean rechazadas, incluso para el admin.
 - Como admin, confirmar y rechazar solicitudes pendientes. El jugador debe ver el resultado en tiempo real y recibir push de resolución.
-- Como admin jugador, cargar una compra propia: debe quedar confirmada de inmediato.
-- Como admin, cargar una compra de invitado: debe quedar confirmada de inmediato y nunca bloquear el cierre.
+- Como admin, usar el formulario único para cargar una compra propia, de otro registrado y de un invitado: todas deben quedar confirmadas de inmediato y actualizar el pozo.
+- Confirmar que el jugador registrado reciba un único push de “Compra agregada” con el monto y la partida, tanto en primer plano como en segundo plano, y que al abrirlo llegue a esa partida.
+- Confirmar que las compras propias del admin, de invitados y las compras iniciales no generen el push “Compra agregada”.
+- Con una solicitud pendiente de un jugador, comprobar que aparezca deshabilitado en el selector del admin y que una llamada directa a `createBuyin` también sea rechazada hasta resolverla.
+- Retirar a un jugador y comprobar que no aparezca en el selector ni pueda recibir una compra por llamada directa hasta ser reactivado.
 - Crear una sesión con otro registrado que tenga FCM configurado: debe recibir la notificación de invitación.
 - Repetir los casos de push con la app en primer plano y segundo plano.
 - Hacer clic en cada notificación: debe enfocar o abrir la app directamente en la partida indicada.

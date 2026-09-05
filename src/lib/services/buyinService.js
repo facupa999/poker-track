@@ -12,7 +12,7 @@ export function createPlayerBuyin({ sessionId, amount }) {
   return callCreateBuyin({ sessionId, amount })
 }
 
-export function createGuestBuyin({ sessionId, playerId, amount }) {
+export function createAdminBuyin({ sessionId, playerId, amount }) {
   return callCreateBuyin({ sessionId, playerId, amount })
 }
 

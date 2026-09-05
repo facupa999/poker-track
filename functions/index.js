@@ -11,6 +11,7 @@ import {
   MAX_HOST_NAME_LENGTH,
   buyinRequestId,
   buyinRequestBlockReason,
+  canCreateBuyinForPlayer,
   cashoutDocumentId,
   confirmedContribution,
   currentAdminId,
@@ -21,6 +22,7 @@ import {
   normalizeCashoutAmounts,
   normalizeHostName,
   playerState,
+  shouldNotifyAdminAddedBuyin,
 } from './finance.js'
 import { assignRandomSeats, insertAtRandomSeats, playerKey } from './sessionPlayers.js'
 import {
@@ -335,10 +337,11 @@ export const createBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
     if (playerState(player) !== 'active') {
       throw new HttpsError('failed-precondition', 'El jugador no está activo en la partida')
     }
-    if (player.userId && player.userId !== request.auth.uid) {
+    const canCreateForPlayer = canCreateBuyinForPlayer(player, request.auth.uid, currentAdminId(session))
+    if (!canCreateForPlayer && player.userId) {
       throw new HttpsError('permission-denied', 'Solo podés cargar tu propia compra')
     }
-    if (!player.userId && !isAdmin) {
+    if (!canCreateForPlayer && !player.userId) {
       throw new HttpsError('permission-denied', 'Solo el admin puede cargar compras de invitados')
     }
 
@@ -352,6 +355,12 @@ export const createBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
       if (blockReason === 'pending') throw new HttpsError('already-exists', 'Ya tenés una compra pendiente de confirmación')
       if (blockReason === 'cooldown') {
         throw new HttpsError('resource-exhausted', 'Esperá unos segundos antes de volver a solicitar una compra')
+      }
+    } else if (isAdmin && player.userId) {
+      const targetRequestRef = db.collection('buyinRequests').doc(buyinRequestId(sessionId, player.userId))
+      const targetRequestSnap = await transaction.get(targetRequestRef)
+      if (buyinRequestBlockReason(targetRequestSnap.data()) === 'pending') {
+        throw new HttpsError('already-exists', 'Este jugador ya tiene una compra pendiente de confirmación')
       }
     }
 
@@ -946,6 +955,21 @@ export const notifyBuyinRequest = onDocumentCreated({
     title: `Compra pendiente · ${session.name}`,
     body: `${buyin.playerDisplayName} solicitó $${buyin.amount.toLocaleString('es-AR')} ARS`,
   }, { sessionId: buyin.sessionId, buyinId: event.params.buyinId, type: 'buyin-request' })
+})
+
+export const notifyAdminAddedBuyin = onDocumentCreated({
+  document: 'buyins/{buyinId}',
+  maxInstances: 5,
+  memory: '256MiB',
+}, async (event) => {
+  const buyin = event.data.data()
+  if (buyin.status !== 'confirmed' || buyin.isInitial || buyin.addedBy === buyin.playerId) return
+  const session = (await db.collection('sessions').doc(buyin.sessionId).get()).data()
+  if (!shouldNotifyAdminAddedBuyin(buyin, session)) return
+  await notifyUser(buyin.playerId, {
+    title: 'Compra agregada',
+    body: `${session.adminDisplayName || 'El admin'} agregó una compra de $${buyin.amount.toLocaleString('es-AR')} ARS en ${session.name}`,
+  }, { sessionId: buyin.sessionId, buyinId: event.params.buyinId, type: 'buyin-admin-added' })
 })
 
 export const notifyBuyinResolution = onDocumentUpdated({

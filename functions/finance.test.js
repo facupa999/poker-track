@@ -4,6 +4,7 @@ import {
   BUYIN_REQUEST_COOLDOWN_MS,
   buyinRequestBlockReason,
   buyinRequestId,
+  canCreateBuyinForPlayer,
   cashoutDocumentId,
   confirmedContribution,
   currentAdminId,
@@ -13,6 +14,7 @@ import {
   normalizeCashoutAmounts,
   normalizeHostName,
   playerState,
+  shouldNotifyAdminAddedBuyin,
 } from './finance.js'
 
 const players = [
@@ -67,6 +69,30 @@ describe('dominio financiero de Functions', () => {
       active: false,
       resolvedAt: { toMillis: () => now - BUYIN_REQUEST_COOLDOWN_MS },
     }, now)).toBeNull()
+  })
+
+  it('permite al admin cargar compras de cualquier jugador y al resto solo la propia', () => {
+    const registeredPlayer = { userId: 'ana', displayName: 'Ana' }
+    const guestPlayer = { userId: null, playerId: 'guest-beto', displayName: 'Beto' }
+
+    expect(canCreateBuyinForPlayer(registeredPlayer, 'admin', 'admin')).toBe(true)
+    expect(canCreateBuyinForPlayer(guestPlayer, 'admin', 'admin')).toBe(true)
+    expect(canCreateBuyinForPlayer(registeredPlayer, 'ana', 'admin')).toBe(true)
+    expect(canCreateBuyinForPlayer(registeredPlayer, 'beto', 'admin')).toBe(false)
+    expect(canCreateBuyinForPlayer(guestPlayer, 'ana', 'admin')).toBe(false)
+  })
+
+  it('notifica solo compras no iniciales cargadas por el admin a otro registrado', () => {
+    const session = { adminId: 'admin', playerIds: ['admin', 'ana'] }
+    const buyin = {
+      playerId: 'ana', addedBy: 'admin', status: 'confirmed', isInitial: false,
+    }
+
+    expect(shouldNotifyAdminAddedBuyin(buyin, session)).toBe(true)
+    expect(shouldNotifyAdminAddedBuyin({ ...buyin, status: 'pending' }, session)).toBe(false)
+    expect(shouldNotifyAdminAddedBuyin({ ...buyin, isInitial: true }, session)).toBe(false)
+    expect(shouldNotifyAdminAddedBuyin({ ...buyin, playerId: 'admin' }, session)).toBe(false)
+    expect(shouldNotifyAdminAddedBuyin({ ...buyin, playerId: 'guest-beto' }, session)).toBe(false)
   })
 
   it('solo suma contribuciones confirmadas y válidas', () => {

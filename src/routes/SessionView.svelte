@@ -46,7 +46,9 @@
   let currentPlayer = $derived(session?.players.find((player) =>
     player.userId === auth.currentUser?.uid && (player.state || 'active') === 'active') || null)
   let activePlayers = $derived(session?.players.filter((player) => (player.state || 'active') === 'active') || [])
-  let guestPlayers = $derived(activePlayers.filter((player) => !player.userId))
+  let pendingPlayerIds = $derived(buyins
+    .filter((buyin) => buyin.status === 'pending')
+    .map((buyin) => buyin.playerId))
   let adminCandidates = $derived(activePlayers.filter((player) =>
     player.userId && player.userId !== (session?.adminId || session?.createdBy)))
   let confirmedTotal = $derived(buyins
@@ -253,13 +255,14 @@
         </div>
       {/if}
 
-      {#if phase === 'active' && currentPlayer}
+      {#if phase === 'active' && (currentPlayer || (isAdmin && activePlayers.length > 0))}
         <BuyinForm
           sessionId={session.id}
           {currentPlayer}
-          {guestPlayers}
+          players={activePlayers}
           {isAdmin}
-          hasPending={buyins.some((buyin) => buyin.playerId === currentPlayer.userId && buyin.status === 'pending')}
+          {pendingPlayerIds}
+          hasPending={buyins.some((buyin) => buyin.playerId === currentPlayer?.userId && buyin.status === 'pending')}
           disabled={!online}
           onAdded={() => {}}
         />
