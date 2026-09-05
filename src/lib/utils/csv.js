@@ -1,4 +1,4 @@
-export function sessionToCSV({ session, buyins, cashouts, transfers }) {
+export function sessionToCSV({ session, buyins, cashouts, earlyExits = [], advancePayments = [], transfers }) {
   const rows = []
 
   rows.push(`Sesión,${session.name || 'Partida sin nombre'}`)
@@ -14,7 +14,10 @@ export function sessionToCSV({ session, buyins, cashouts, transfers }) {
     const playerCashouts = cashouts.filter((c) => c.playerId === id)
     const buyinList = playerBuyins.map((b) => b.amount).join(' + ')
     const totalBuyin = playerBuyins.reduce((s, b) => s + b.amount, 0)
-    const totalCashout = playerCashouts.reduce((s, c) => s + c.amount, 0)
+    const earlyCashout = earlyExits
+      .filter((exit) => exit.playerId === id && exit.status === 'confirmed')
+      .reduce((sum, exit) => sum + exit.cashoutAmount, 0)
+    const totalCashout = playerCashouts.reduce((s, c) => s + c.amount, 0) + earlyCashout
     const net = totalCashout - totalBuyin
     const type = p.userId ? 'Registrado' : 'Invitado'
 
@@ -22,6 +25,25 @@ export function sessionToCSV({ session, buyins, cashouts, transfers }) {
   }
 
   rows.push('')
+
+  const exitHistory = earlyExits.filter((exit) => ['confirmed', 'superseded', 'rejected'].includes(exit.status))
+  if (exitHistory.length > 0) {
+    rows.push('Salidas anticipadas')
+    rows.push('Jugador,Fichas,Compras del tramo,Resultado,Estado,Reingresó')
+    for (const exit of exitHistory) {
+      rows.push(`"${exit.playerDisplayName}",${exit.cashoutAmount},${exit.buyinAmount},${exit.result},${exit.status},${exit.reenteredAt ? 'Sí' : 'No'}`)
+    }
+    rows.push('')
+  }
+
+  if (advancePayments.length > 0) {
+    rows.push('Pagos anticipados')
+    rows.push('De,Para,Monto (ARS),Estado')
+    for (const payment of advancePayments) {
+      rows.push(`"${payment.fromPlayerDisplayName}","${payment.toPlayerDisplayName}",${payment.amount},${payment.status}`)
+    }
+    rows.push('')
+  }
 
   if (transfers && transfers.length > 0) {
     rows.push('Transferencias')

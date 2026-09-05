@@ -65,6 +65,8 @@
           {#if row.seatNumber}<span class="seat">Lugar {row.seatNumber}</span>{/if}
           {row.displayName}
           {#if !row.userId}<span class="badge">inv</span>{/if}
+          {#if (row.state || 'active') === 'departed'}<span class="state-badge departed">retirado</span>{/if}
+          {#if row.state === 'exit_pending'}<span class="state-badge pending-exit">salida pendiente</span>{/if}
           {#if isAdmin && row.pending.length > 0}
             <span class="pending-badge">{row.pending.length} pend.</span>
           {/if}
@@ -172,6 +174,10 @@
     padding: 0.1rem 0.35rem;
     border-radius: 4px;
   }
+
+  .state-badge { font-size: 0.65rem; padding: 0.1rem 0.35rem; border-radius: 4px; }
+  .state-badge.departed { color: var(--text-secondary); background: var(--surface-alt); }
+  .state-badge.pending-exit { color: var(--warning-text); background: var(--warning-bg); }
 
   .seat {
     font-size: 0.72rem;

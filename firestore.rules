@@ -11,9 +11,9 @@ service cloud.firestore {
           || session(sessionId).data.createdBy == request.auth.uid);
     }
 
-    function isSessionCreator(sessionId) {
+    function isSessionAdmin(sessionId) {
       return request.auth != null
-        && session(sessionId).data.createdBy == request.auth.uid;
+        && session(sessionId).data.get('adminId', session(sessionId).data.createdBy) == request.auth.uid;
     }
 
     function hasOnlyKeys(data, keys) {
@@ -74,6 +74,16 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    match /earlyExits/{exitId} {
+      allow read: if request.auth != null && isSessionMember(resource.data.sessionId);
+      allow create, update, delete: if false;
+    }
+
+    match /advancePayments/{paymentId} {
+      allow read: if request.auth != null && isSessionMember(resource.data.sessionId);
+      allow create, update, delete: if false;
+    }
+
     match /buyinRequests/{requestId} {
       // Locks internos para limitar pendientes y frecuencia de solicitudes.
       allow read, write: if false;
@@ -95,7 +105,7 @@ service cloud.firestore {
         && resource.data.status == 'pending'
         && request.resource.data.status == 'paid'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
-        && (isSessionCreator(resource.data.sessionId)
+        && (isSessionAdmin(resource.data.sessionId)
           || request.auth.uid == resource.data.fromPlayerId
           || request.auth.uid == resource.data.toPlayerId);
     }

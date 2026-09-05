@@ -13,11 +13,14 @@ import {
   buyinRequestBlockReason,
   cashoutDocumentId,
   confirmedContribution,
+  currentAdminId,
   formatSessionName,
+  isCurrentExit,
   isValidAmount,
   isActiveSessionStatus,
   normalizeCashoutAmounts,
   normalizeHostName,
+  playerState,
 } from './finance.js'
 import { assignRandomSeats, insertAtRandomSeats, playerKey } from './sessionPlayers.js'
 import {
@@ -28,6 +31,7 @@ import {
   potContributionDelta,
   stableDocumentId,
 } from './security.js'
+import { calculateTransfers } from './settlement.js'
 
 initializeApp()
 
@@ -58,6 +62,32 @@ function uniquePlayers(players) {
     seen.add(key)
     return true
   })
+}
+
+function isValidDocumentId(value) {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value)
+}
+
+function sessionPlayer(session, playerId) {
+  return (session.players || []).find((player) => playerKey(player) === playerId)
+}
+
+function updateSessionPlayer(players, playerId, updates) {
+  return (players || []).map((player) => playerKey(player) === playerId ? { ...player, ...updates } : player)
+}
+
+function assertCurrentAdmin(session, userId, message = 'Solo el admin puede realizar esta acción') {
+  if (currentAdminId(session) !== userId) throw new HttpsError('permission-denied', message)
+}
+
+function activeExitCashoutTotal(exits, ignoredExitId = '') {
+  return exits.reduce((total, exit) => total + (
+    isCurrentExit(exit) && exit.id !== ignoredExitId ? exit.cashoutAmount : 0
+  ), 0)
+}
+
+function exitOutcome(result) {
+  return result > 0 ? 'won' : result < 0 ? 'lost' : 'even'
 }
 
 async function protectCallable(request, action) {
@@ -122,39 +152,6 @@ async function canonicalizePlayers(requestedPlayers, creatorUid) {
       .map((player) => registeredPlayers.get(player.userId)),
     ...descriptors.filter((player) => player.kind === 'guest').map((player) => player.player),
   ])
-}
-
-function calculateTransfers(players, buyins, cashouts) {
-  const totals = Object.fromEntries(players.map((player) => [playerKey(player), 0]))
-  for (const buyin of buyins) {
-    if (buyin.status === 'confirmed') totals[buyin.playerId] = (totals[buyin.playerId] || 0) + buyin.amount
-  }
-  for (const cashout of cashouts) {
-    totals[cashout.playerId] = (totals[cashout.playerId] || 0) - cashout.amount
-  }
-
-  const debts = []
-  const credits = []
-  for (const player of players) {
-    const net = -totals[playerKey(player)]
-    if (net > 0) debts.push({ playerId: playerKey(player), displayName: player.displayName, net })
-    if (net < 0) credits.push({ playerId: playerKey(player), displayName: player.displayName, net: -net })
-  }
-  debts.sort((a, b) => b.net - a.net)
-  credits.sort((a, b) => b.net - a.net)
-
-  const transfers = []
-  let debtor = 0
-  let creditor = 0
-  while (debtor < debts.length && creditor < credits.length) {
-    const amount = Math.min(debts[debtor].net, credits[creditor].net)
-    transfers.push({ from: debts[debtor].playerId, to: credits[creditor].playerId, amount })
-    debts[debtor].net -= amount
-    credits[creditor].net -= amount
-    if (debts[debtor].net === 0) debtor++
-    if (credits[creditor].net === 0) creditor++
-  }
-  return transfers
 }
 
 async function notifyUser(userId, notification, data) {
@@ -245,6 +242,7 @@ export const createSession = onCall(CALLABLE_OPTIONS, async (request) => {
     closedAt: null,
     status: 'active',
     createdBy: request.auth.uid,
+    adminId: request.auth.uid,
     adminDisplayName: players.find((player) => player.userId === request.auth.uid).displayName,
     players: seatedPlayers,
     playerIds,
@@ -282,7 +280,7 @@ export const addPlayersToSession = onCall(CALLABLE_OPTIONS, async (request) => {
   const sessionRef = db.collection('sessions').doc(sessionId)
   const initialSessionSnap = await sessionRef.get()
   if (!initialSessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
-  if (initialSessionSnap.data().createdBy !== request.auth.uid) {
+  if (currentAdminId(initialSessionSnap.data()) !== request.auth.uid) {
     throw new HttpsError('permission-denied', 'Solo el admin puede agregar jugadores')
   }
   const canonicalPlayers = await canonicalizePlayers(requestedPlayers, request.auth.uid)
@@ -291,7 +289,7 @@ export const addPlayersToSession = onCall(CALLABLE_OPTIONS, async (request) => {
     const sessionSnap = await transaction.get(sessionRef)
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    if (session.createdBy !== request.auth.uid) throw new HttpsError('permission-denied', 'Solo el admin puede agregar jugadores')
+    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede agregar jugadores')
     if (!isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
 
     const existingKeys = new Set((session.players || []).map(playerKey))
@@ -333,7 +331,10 @@ export const createBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
     const requestedPlayerId = request.data?.playerId || request.auth.uid
     const player = (session.players || []).find((item) => playerKey(item) === requestedPlayerId)
     if (!player) throw new HttpsError('invalid-argument', 'El jugador no pertenece a la partida')
-    const isAdmin = session.createdBy === request.auth.uid
+    const isAdmin = currentAdminId(session) === request.auth.uid
+    if (playerState(player) !== 'active') {
+      throw new HttpsError('failed-precondition', 'El jugador no está activo en la partida')
+    }
     if (player.userId && player.userId !== request.auth.uid) {
       throw new HttpsError('permission-denied', 'Solo podés cargar tu propia compra')
     }
@@ -397,7 +398,7 @@ export const resolveBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
     const sessionSnap = await transaction.get(sessionRef)
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    if (session.createdBy !== request.auth.uid) throw new HttpsError('permission-denied', 'Solo el admin puede resolver compras')
+    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede resolver compras')
     if (session.status !== 'active' || buyin.status !== 'pending') {
       throw new HttpsError('failed-precondition', 'La compra ya no está pendiente')
     }
@@ -428,15 +429,453 @@ export const cancelBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
     if (!buyinSnap.exists) throw new HttpsError('not-found', 'La compra no existe')
     const buyin = buyinSnap.data()
     const sessionRef = db.collection('sessions').doc(validateSessionId(buyin.sessionId))
-    const sessionSnap = await transaction.get(sessionRef)
+    const exitsQuery = db.collection('earlyExits').where('sessionId', '==', buyin.sessionId)
+    const [sessionSnap, exitsSnap] = await Promise.all([
+      transaction.get(sessionRef),
+      transaction.get(exitsQuery),
+    ])
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    if (session.createdBy !== request.auth.uid) throw new HttpsError('permission-denied', 'Solo el admin puede cancelar compras')
+    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede cancelar compras')
     if (session.status !== 'active' || buyin.status !== 'confirmed') {
       throw new HttpsError('failed-precondition', 'La compra ya no se puede cancelar')
     }
+    const player = sessionPlayer(session, buyin.playerId)
+    if (!player || playerState(player) !== 'active') {
+      throw new HttpsError('failed-precondition', 'No se puede cancelar una compra durante o después de una salida')
+    }
+    const includedInExit = exitsSnap.docs.some((doc) => {
+      const exit = doc.data()
+      return ['confirmed', 'superseded'].includes(exit.status) && (exit.includedBuyinIds || []).includes(buyinId)
+    })
+    if (includedInExit) {
+      throw new HttpsError('failed-precondition', 'No se puede cancelar una compra incluida en una salida')
+    }
     transaction.update(buyinRef, { status: 'cancelled', cancelReason: reason })
     return { status: 'cancelled' }
+  })
+})
+
+export const transferSessionAdmin = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'transferSessionAdmin')
+  const sessionId = validateSessionId(request.data?.sessionId)
+  const newAdminId = request.data?.newAdminId
+  if (typeof newAdminId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(newAdminId)) {
+    throw new HttpsError('invalid-argument', 'El nuevo admin no es válido')
+  }
+  const sessionRef = db.collection('sessions').doc(sessionId)
+  const result = await db.runTransaction(async (transaction) => {
+    const sessionSnap = await transaction.get(sessionRef)
+    if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
+    const session = sessionSnap.data()
+    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin actual puede transferir el rol')
+    if (!isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
+    if (newAdminId === currentAdminId(session)) throw new HttpsError('already-exists', 'Ese jugador ya es admin')
+    const player = sessionPlayer(session, newAdminId)
+    if (!player?.userId || playerState(player) !== 'active') {
+      throw new HttpsError('invalid-argument', 'El nuevo admin debe ser un jugador registrado y activo')
+    }
+    transaction.update(sessionRef, {
+      adminId: newAdminId,
+      adminDisplayName: player.displayName,
+      adminChangedAt: FieldValue.serverTimestamp(),
+      adminChangedBy: request.auth.uid,
+    })
+    return { adminId: newAdminId, adminDisplayName: player.displayName, sessionName: session.name }
+  })
+  try {
+    await notifyUser(newAdminId, {
+      title: 'Ahora sos admin de la partida',
+      body: result.sessionName || 'Se te transfirió la administración de una partida',
+    }, { sessionId, type: 'admin-transferred' })
+  } catch (error) {
+    logger.error('admin_transfer_notification_failed', { sessionId, error })
+  }
+  return { adminId: result.adminId, adminDisplayName: result.adminDisplayName }
+})
+
+export const requestEarlyExit = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'requestEarlyExit')
+  const sessionId = validateSessionId(request.data?.sessionId)
+  const requestedPlayerId = request.data?.playerId || request.auth.uid
+  const cashoutAmount = request.data?.cashoutAmount
+  if (typeof requestedPlayerId !== 'string' || !isValidAmount(cashoutAmount, { allowZero: true })) {
+    throw new HttpsError('invalid-argument', 'Los datos de la salida no son válidos')
+  }
+  const sessionRef = db.collection('sessions').doc(sessionId)
+  const exitRef = db.collection('earlyExits').doc()
+  const buyinsQuery = db.collection('buyins').where('sessionId', '==', sessionId)
+  const exitsQuery = db.collection('earlyExits').where('sessionId', '==', sessionId)
+  return db.runTransaction(async (transaction) => {
+    const [sessionSnap, buyinsSnap, exitsSnap] = await Promise.all([
+      transaction.get(sessionRef),
+      transaction.get(buyinsQuery),
+      transaction.get(exitsQuery),
+    ])
+    if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
+    const session = sessionSnap.data()
+    if (!isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
+    const player = sessionPlayer(session, requestedPlayerId)
+    if (!player || playerState(player) !== 'active') throw new HttpsError('failed-precondition', 'El jugador no está activo')
+    const isAdmin = currentAdminId(session) === request.auth.uid
+    if (player.userId ? player.userId !== request.auth.uid : !isAdmin) {
+      throw new HttpsError('permission-denied', 'Solo el jugador puede solicitar su salida; el admin gestiona invitados')
+    }
+    if (requestedPlayerId === currentAdminId(session)) {
+      throw new HttpsError('failed-precondition', 'Transferí el rol de admin antes de retirarte')
+    }
+    const buyins = buyinsSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
+    if (buyins.some((buyin) => buyin.playerId === requestedPlayerId && buyin.status === 'pending')) {
+      throw new HttpsError('failed-precondition', 'Resolvé la compra pendiente antes de solicitar la salida')
+    }
+    const usedBuyinIds = new Set(exitsSnap.docs
+      .map((doc) => doc.data())
+      .filter((exit) => ['confirmed', 'superseded'].includes(exit.status))
+      .flatMap((exit) => exit.includedBuyinIds || []))
+    const includedBuyins = buyins.filter((buyin) =>
+      buyin.playerId === requestedPlayerId && buyin.status === 'confirmed' && !usedBuyinIds.has(buyin.id))
+    const buyinAmount = includedBuyins.reduce((sum, buyin) => sum + buyin.amount, 0)
+    const allConfirmedBuyins = buyins.reduce((sum, buyin) => sum + confirmedContribution(buyin), 0)
+    const exits = exitsSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
+    if (activeExitCashoutTotal(exits) + cashoutAmount > allConfirmedBuyins) {
+      throw new HttpsError('failed-precondition', 'Las fichas retiradas superan el pozo confirmado')
+    }
+    const result = cashoutAmount - buyinAmount
+    transaction.create(exitRef, {
+      sessionId,
+      rootExitId: exitRef.id,
+      playerId: requestedPlayerId,
+      playerDisplayName: player.displayName,
+      cashoutAmount,
+      buyinAmount,
+      includedBuyinIds: includedBuyins.map((buyin) => buyin.id),
+      result,
+      outcome: exitOutcome(result),
+      status: 'pending',
+      createdAt: FieldValue.serverTimestamp(),
+      createdBy: request.auth.uid,
+      confirmedAt: null,
+      confirmedBy: null,
+    })
+    transaction.update(sessionRef, {
+      players: updateSessionPlayer(session.players, requestedPlayerId, {
+        state: 'exit_pending',
+        pendingExitId: exitRef.id,
+      }),
+    })
+    return { exitId: exitRef.id, result, outcome: exitOutcome(result) }
+  })
+})
+
+export const resolveEarlyExit = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'resolveEarlyExit')
+  const exitId = request.data?.exitId
+  const decision = request.data?.decision
+  if (!isValidDocumentId(exitId) || !['confirmed', 'rejected'].includes(decision)) {
+    throw new HttpsError('invalid-argument', 'La resolución de la salida no es válida')
+  }
+  const exitRef = db.collection('earlyExits').doc(exitId)
+  return db.runTransaction(async (transaction) => {
+    const exitSnap = await transaction.get(exitRef)
+    if (!exitSnap.exists) throw new HttpsError('not-found', 'La salida no existe')
+    const exit = exitSnap.data()
+    const sessionRef = db.collection('sessions').doc(validateSessionId(exit.sessionId))
+    const exitsQuery = db.collection('earlyExits').where('sessionId', '==', exit.sessionId)
+    const buyinsQuery = db.collection('buyins').where('sessionId', '==', exit.sessionId)
+    const cashoutsQuery = db.collection('cashouts').where('sessionId', '==', exit.sessionId)
+    const [sessionSnap, exitsSnap, buyinsSnap, cashoutsSnap] = await Promise.all([
+      transaction.get(sessionRef),
+      transaction.get(exitsQuery),
+      transaction.get(buyinsQuery),
+      transaction.get(cashoutsQuery),
+    ])
+    if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
+    const session = sessionSnap.data()
+    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede confirmar una salida')
+    if (!isActiveSessionStatus(session.status) || exit.status !== 'pending') {
+      throw new HttpsError('failed-precondition', 'La salida ya no está pendiente')
+    }
+    const player = sessionPlayer(session, exit.playerId)
+    if (!player || player.pendingExitId !== exitId) throw new HttpsError('failed-precondition', 'La salida ya no está vigente')
+    if (decision === 'confirmed') {
+      if (exit.playerId === currentAdminId(session)) throw new HttpsError('failed-precondition', 'El admin debe transferir su rol antes de retirarse')
+      const confirmedBuyins = buyinsSnap.docs
+        .map((doc) => doc.data())
+        .reduce((sum, buyin) => sum + confirmedContribution(buyin), 0)
+      const exits = exitsSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
+      if (activeExitCashoutTotal(exits) + exit.cashoutAmount > confirmedBuyins) {
+        throw new HttpsError('failed-precondition', 'Las fichas retiradas superan el pozo confirmado')
+      }
+      transaction.update(exitRef, {
+        status: 'confirmed',
+        confirmedAt: FieldValue.serverTimestamp(),
+        confirmedBy: request.auth.uid,
+      })
+      transaction.update(sessionRef, {
+        players: updateSessionPlayer(session.players, exit.playerId, {
+          state: 'departed',
+          pendingExitId: null,
+          latestExitId: exitId,
+        }),
+      })
+      for (const cashout of cashoutsSnap.docs) transaction.delete(cashout.ref)
+    } else {
+      transaction.update(exitRef, {
+        status: 'rejected',
+        confirmedAt: FieldValue.serverTimestamp(),
+        confirmedBy: request.auth.uid,
+      })
+      transaction.update(sessionRef, {
+        players: updateSessionPlayer(session.players, exit.playerId, {
+          state: 'active',
+          pendingExitId: null,
+        }),
+      })
+    }
+    return { status: decision }
+  })
+})
+
+export const correctEarlyExit = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'correctEarlyExit')
+  const exitId = request.data?.exitId
+  const cashoutAmount = request.data?.cashoutAmount
+  if (!isValidDocumentId(exitId) || !isValidAmount(cashoutAmount, { allowZero: true })) {
+    throw new HttpsError('invalid-argument', 'La corrección no es válida')
+  }
+  const oldRef = db.collection('earlyExits').doc(exitId)
+  const newRef = db.collection('earlyExits').doc()
+  return db.runTransaction(async (transaction) => {
+    const oldSnap = await transaction.get(oldRef)
+    if (!oldSnap.exists) throw new HttpsError('not-found', 'La salida no existe')
+    const oldExit = oldSnap.data()
+    const sessionRef = db.collection('sessions').doc(validateSessionId(oldExit.sessionId))
+    const exitsQuery = db.collection('earlyExits').where('sessionId', '==', oldExit.sessionId)
+    const buyinsQuery = db.collection('buyins').where('sessionId', '==', oldExit.sessionId)
+    const cashoutsQuery = db.collection('cashouts').where('sessionId', '==', oldExit.sessionId)
+    const [sessionSnap, exitsSnap, buyinsSnap, cashoutsSnap] = await Promise.all([
+      transaction.get(sessionRef),
+      transaction.get(exitsQuery),
+      transaction.get(buyinsQuery),
+      transaction.get(cashoutsQuery),
+    ])
+    if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
+    const session = sessionSnap.data()
+    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede corregir una salida')
+    if (!isActiveSessionStatus(session.status) || oldExit.status !== 'confirmed') {
+      throw new HttpsError('failed-precondition', 'La salida ya no se puede corregir')
+    }
+    const exits = exitsSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
+    const confirmedBuyins = buyinsSnap.docs.map((doc) => doc.data())
+      .reduce((sum, buyin) => sum + confirmedContribution(buyin), 0)
+    if (activeExitCashoutTotal(exits, exitId) + cashoutAmount > confirmedBuyins) {
+      throw new HttpsError('failed-precondition', 'Las fichas retiradas superan el pozo confirmado')
+    }
+    const result = cashoutAmount - oldExit.buyinAmount
+    transaction.update(oldRef, {
+      status: 'superseded',
+      supersededAt: FieldValue.serverTimestamp(),
+      supersededBy: newRef.id,
+    })
+    transaction.create(newRef, {
+      ...oldExit,
+      cashoutAmount,
+      result,
+      outcome: exitOutcome(result),
+      status: 'confirmed',
+      rootExitId: oldExit.rootExitId || exitId,
+      correctionOf: exitId,
+      createdAt: FieldValue.serverTimestamp(),
+      createdBy: request.auth.uid,
+      confirmedAt: FieldValue.serverTimestamp(),
+      confirmedBy: request.auth.uid,
+      supersededAt: null,
+      supersededBy: null,
+    })
+    const player = sessionPlayer(session, oldExit.playerId)
+    if (player?.latestExitId === exitId) {
+      transaction.update(sessionRef, {
+        players: updateSessionPlayer(session.players, oldExit.playerId, { latestExitId: newRef.id }),
+      })
+    }
+    for (const cashout of cashoutsSnap.docs) transaction.delete(cashout.ref)
+    return { exitId: newRef.id, result, outcome: exitOutcome(result) }
+  })
+})
+
+export const recordAdvancePayment = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'recordAdvancePayment')
+  const exitId = request.data?.exitId
+  const toPlayerId = request.data?.toPlayerId
+  if (!isValidDocumentId(exitId) || typeof toPlayerId !== 'string') {
+    throw new HttpsError('invalid-argument', 'El pago anticipado no es válido')
+  }
+  const exitRef = db.collection('earlyExits').doc(exitId)
+  const paymentRef = db.collection('advancePayments').doc()
+  return db.runTransaction(async (transaction) => {
+    const exitSnap = await transaction.get(exitRef)
+    if (!exitSnap.exists) throw new HttpsError('not-found', 'La salida no existe')
+    const exit = exitSnap.data()
+    const sessionRef = db.collection('sessions').doc(validateSessionId(exit.sessionId))
+    const paymentsQuery = db.collection('advancePayments').where('sessionId', '==', exit.sessionId)
+    const [sessionSnap, paymentsSnap] = await Promise.all([
+      transaction.get(sessionRef),
+      transaction.get(paymentsQuery),
+    ])
+    if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
+    const session = sessionSnap.data()
+    if (!isActiveSessionStatus(session.status) || exit.status !== 'confirmed' || exit.result >= 0) {
+      throw new HttpsError('failed-precondition', 'Esta salida no admite un pago anticipado')
+    }
+    const payer = sessionPlayer(session, exit.playerId)
+    const isAdmin = currentAdminId(session) === request.auth.uid
+    if (payer?.userId ? payer.userId !== request.auth.uid : !isAdmin) {
+      throw new HttpsError('permission-denied', 'Solo el jugador puede registrar su pago; el admin gestiona invitados')
+    }
+    const receiver = sessionPlayer(session, toPlayerId)
+    if (!receiver || playerState(receiver) !== 'active' || toPlayerId === exit.playerId) {
+      throw new HttpsError('invalid-argument', 'El receptor debe ser otro jugador activo')
+    }
+    const exitRootId = exit.rootExitId || exitId
+    const hasCurrentPayment = paymentsSnap.docs.some((doc) => {
+      const payment = doc.data()
+      return (payment.exitRootId || payment.exitId) === exitRootId
+        && ['pending', 'confirmed'].includes(payment.status)
+    })
+    if (hasCurrentPayment) throw new HttpsError('already-exists', 'Esta salida ya tiene un pago registrado')
+    const amount = Math.abs(exit.result)
+    transaction.create(paymentRef, {
+      sessionId: exit.sessionId,
+      exitId,
+      exitRootId,
+      fromPlayerId: exit.playerId,
+      fromPlayerDisplayName: exit.playerDisplayName,
+      toPlayerId,
+      toPlayerDisplayName: receiver.displayName,
+      amount,
+      status: 'pending',
+      createdAt: FieldValue.serverTimestamp(),
+      createdBy: request.auth.uid,
+      resolvedAt: null,
+      resolvedBy: null,
+    })
+    return { paymentId: paymentRef.id, amount }
+  })
+})
+
+export const resolveAdvancePayment = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'resolveAdvancePayment')
+  const paymentId = request.data?.paymentId
+  const decision = request.data?.decision
+  if (!isValidDocumentId(paymentId) || !['confirmed', 'cancelled'].includes(decision)) {
+    throw new HttpsError('invalid-argument', 'La resolución del pago no es válida')
+  }
+  const paymentRef = db.collection('advancePayments').doc(paymentId)
+  return db.runTransaction(async (transaction) => {
+    const paymentSnap = await transaction.get(paymentRef)
+    if (!paymentSnap.exists) throw new HttpsError('not-found', 'El pago no existe')
+    const payment = paymentSnap.data()
+    const sessionRef = db.collection('sessions').doc(validateSessionId(payment.sessionId))
+    const sessionSnap = await transaction.get(sessionRef)
+    if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
+    const session = sessionSnap.data()
+    const receiver = sessionPlayer(session, payment.toPlayerId)
+    const mayResolve = currentAdminId(session) === request.auth.uid || receiver?.userId === request.auth.uid
+    if (!mayResolve) throw new HttpsError('permission-denied', 'Solo el receptor o el admin pueden resolver el pago')
+    if (!isActiveSessionStatus(session.status) || payment.status !== 'pending') {
+      throw new HttpsError('failed-precondition', 'El pago ya no está pendiente')
+    }
+    transaction.update(paymentRef, {
+      status: decision,
+      resolvedAt: FieldValue.serverTimestamp(),
+      resolvedBy: request.auth.uid,
+    })
+    return { status: decision }
+  })
+})
+
+export const correctAdvancePayment = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'correctAdvancePayment')
+  const paymentId = request.data?.paymentId
+  const toPlayerId = request.data?.toPlayerId
+  if (!isValidDocumentId(paymentId) || typeof toPlayerId !== 'string') {
+    throw new HttpsError('invalid-argument', 'La corrección del pago no es válida')
+  }
+  const oldRef = db.collection('advancePayments').doc(paymentId)
+  const newRef = db.collection('advancePayments').doc()
+  return db.runTransaction(async (transaction) => {
+    const oldSnap = await transaction.get(oldRef)
+    if (!oldSnap.exists) throw new HttpsError('not-found', 'El pago no existe')
+    const oldPayment = oldSnap.data()
+    const sessionRef = db.collection('sessions').doc(validateSessionId(oldPayment.sessionId))
+    const sessionSnap = await transaction.get(sessionRef)
+    if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
+    const session = sessionSnap.data()
+    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede corregir un pago')
+    if (!isActiveSessionStatus(session.status) || !['pending', 'confirmed'].includes(oldPayment.status)) {
+      throw new HttpsError('failed-precondition', 'El pago ya no se puede corregir')
+    }
+    const receiver = sessionPlayer(session, toPlayerId)
+    if (!receiver || playerState(receiver) !== 'active' || toPlayerId === oldPayment.fromPlayerId) {
+      throw new HttpsError('invalid-argument', 'El receptor debe ser otro jugador activo')
+    }
+    transaction.update(oldRef, {
+      status: 'superseded',
+      supersededAt: FieldValue.serverTimestamp(),
+      supersededBy: newRef.id,
+    })
+    transaction.create(newRef, {
+      ...oldPayment,
+      toPlayerId,
+      toPlayerDisplayName: receiver.displayName,
+      status: 'pending',
+      correctionOf: paymentId,
+      createdAt: FieldValue.serverTimestamp(),
+      createdBy: request.auth.uid,
+      resolvedAt: null,
+      resolvedBy: null,
+      supersededAt: null,
+      supersededBy: null,
+    })
+    return { paymentId: newRef.id }
+  })
+})
+
+export const reactivatePlayer = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'reactivatePlayer')
+  const sessionId = validateSessionId(request.data?.sessionId)
+  const playerId = request.data?.playerId
+  if (typeof playerId !== 'string') throw new HttpsError('invalid-argument', 'El jugador no es válido')
+  const sessionRef = db.collection('sessions').doc(sessionId)
+  const cashoutsQuery = db.collection('cashouts').where('sessionId', '==', sessionId)
+  return db.runTransaction(async (transaction) => {
+    const [sessionSnap, cashoutsSnap] = await Promise.all([
+      transaction.get(sessionRef),
+      transaction.get(cashoutsQuery),
+    ])
+    if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
+    const session = sessionSnap.data()
+    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede reactivar jugadores')
+    if (!isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
+    const player = sessionPlayer(session, playerId)
+    if (!player || playerState(player) !== 'departed') throw new HttpsError('failed-precondition', 'El jugador no está retirado')
+    const latestExitRef = player.latestExitId ? db.collection('earlyExits').doc(player.latestExitId) : null
+    if (latestExitRef) {
+      const latestExitSnap = await transaction.get(latestExitRef)
+      if (latestExitSnap.exists) transaction.update(latestExitRef, {
+        reenteredAt: FieldValue.serverTimestamp(),
+        reenteredBy: request.auth.uid,
+      })
+    }
+    transaction.update(sessionRef, {
+      players: updateSessionPlayer(session.players, playerId, {
+        state: 'active',
+        pendingExitId: null,
+        latestExitId: null,
+      }),
+    })
+    for (const cashout of cashoutsSnap.docs) transaction.delete(cashout.ref)
+    return { playerId }
   })
 })
 
@@ -446,24 +885,30 @@ export const replaceCashouts = onCall(CALLABLE_OPTIONS, async (request) => {
   const sessionRef = db.collection('sessions').doc(sessionId)
   const buyinsQuery = db.collection('buyins').where('sessionId', '==', sessionId)
   const cashoutsQuery = db.collection('cashouts').where('sessionId', '==', sessionId)
+  const exitsQuery = db.collection('earlyExits').where('sessionId', '==', sessionId)
   return db.runTransaction(async (transaction) => {
-    const [sessionSnap, buyinsSnap, cashoutsSnap] = await Promise.all([
+    const [sessionSnap, buyinsSnap, cashoutsSnap, exitsSnap] = await Promise.all([
       transaction.get(sessionRef),
       transaction.get(buyinsQuery),
       transaction.get(cashoutsQuery),
+      transaction.get(exitsQuery),
     ])
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    if (session.createdBy !== request.auth.uid) throw new HttpsError('permission-denied', 'Solo el admin puede guardar cash-outs')
+    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede guardar cash-outs')
     if (session.status !== 'active') throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
 
-    const normalized = normalizeCashoutAmounts(session.players || [], request.data?.amounts)
+    const activePlayers = (session.players || []).filter((player) => playerState(player) === 'active')
+    const normalized = normalizeCashoutAmounts(activePlayers, request.data?.amounts)
     if (!normalized) throw new HttpsError('invalid-argument', 'Los cash-outs contienen valores inválidos o jugadores desconocidos')
     const confirmedTotal = buyinsSnap.docs
       .map((item) => item.data())
       .reduce((sum, buyin) => sum + confirmedContribution(buyin), 0)
     const cashoutTotal = normalized.reduce((sum, cashout) => sum + cashout.amount, 0)
-    if (confirmedTotal !== cashoutTotal) {
+    const earlyCashoutTotal = exitsSnap.docs
+      .map((item) => item.data())
+      .reduce((sum, exit) => sum + (isCurrentExit(exit) ? exit.cashoutAmount : 0), 0)
+    if (confirmedTotal !== cashoutTotal + earlyCashoutTotal) {
       throw new HttpsError('failed-precondition', 'El total de cash-outs debe coincidir con el pozo confirmado')
     }
 
@@ -484,7 +929,7 @@ export const replaceCashouts = onCall(CALLABLE_OPTIONS, async (request) => {
         addedBy: request.auth.uid,
       })
     }
-    return { total: cashoutTotal }
+    return { total: cashoutTotal, earlyTotal: earlyCashoutTotal }
   })
 })
 
@@ -497,7 +942,7 @@ export const notifyBuyinRequest = onDocumentCreated({
   if (buyin.status !== 'pending') return
   const session = (await db.collection('sessions').doc(buyin.sessionId).get()).data()
   if (!session) return
-  await notifyUser(session.createdBy, {
+  await notifyUser(currentAdminId(session), {
     title: `Compra pendiente · ${session.name}`,
     body: `${buyin.playerDisplayName} solicitó $${buyin.amount.toLocaleString('es-AR')} ARS`,
   }, { sessionId: buyin.sessionId, buyinId: event.params.buyinId, type: 'buyin-request' })
@@ -565,29 +1010,42 @@ export const finalizeSession = onCall(CALLABLE_OPTIONS, async (request) => {
   const sessionRef = db.collection('sessions').doc(sessionId)
   const buyinsQuery = db.collection('buyins').where('sessionId', '==', sessionId)
   const cashoutsQuery = db.collection('cashouts').where('sessionId', '==', sessionId)
+  const exitsQuery = db.collection('earlyExits').where('sessionId', '==', sessionId)
+  const paymentsQuery = db.collection('advancePayments').where('sessionId', '==', sessionId)
   return db.runTransaction(async (transaction) => {
-    const [sessionSnap, buyinsSnap, cashoutsSnap] = await Promise.all([
+    const [sessionSnap, buyinsSnap, cashoutsSnap, exitsSnap, paymentsSnap] = await Promise.all([
       transaction.get(sessionRef),
       transaction.get(buyinsQuery),
       transaction.get(cashoutsQuery),
+      transaction.get(exitsQuery),
+      transaction.get(paymentsQuery),
     ])
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    if (session.createdBy !== request.auth.uid) throw new HttpsError('permission-denied', 'Solo el admin puede cerrar la partida')
+    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede cerrar la partida')
     if (!isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
 
     const buyins = buyinsSnap.docs.map((item) => item.data())
     const cashouts = cashoutsSnap.docs.map((item) => item.data())
+    const earlyExits = exitsSnap.docs.map((item) => item.data())
+    const advancePayments = paymentsSnap.docs.map((item) => item.data())
     if (buyins.some((buyin) => buyin.status === 'pending')) {
       throw new HttpsError('failed-precondition', 'Hay compras pendientes de confirmar')
     }
+    if (earlyExits.some((exit) => exit.status === 'pending')) {
+      throw new HttpsError('failed-precondition', 'Hay salidas pendientes de confirmar')
+    }
+    if (advancePayments.some((payment) => payment.status === 'pending')) {
+      throw new HttpsError('failed-precondition', 'Hay pagos anticipados pendientes de resolver')
+    }
     const confirmedBuyins = buyins.reduce((sum, buyin) => sum + confirmedContribution(buyin), 0)
     const totalCashouts = cashouts.reduce((sum, cashout) => sum + cashout.amount, 0)
+      + earlyExits.reduce((sum, exit) => sum + (isCurrentExit(exit) ? exit.cashoutAmount : 0), 0)
     if (confirmedBuyins !== totalCashouts) {
       throw new HttpsError('failed-precondition', 'El total de cash-outs debe coincidir con el pozo confirmado')
     }
 
-    const transfers = calculateTransfers(session.players, buyins, cashouts)
+    const transfers = calculateTransfers(session.players, buyins, cashouts, earlyExits, advancePayments)
     for (const transfer of transfers) {
       transaction.set(db.collection('settlements').doc(), {
         sessionId,
@@ -601,6 +1059,7 @@ export const finalizeSession = onCall(CALLABLE_OPTIONS, async (request) => {
     transaction.update(sessionRef, {
       status: 'closed',
       closedAt: FieldValue.serverTimestamp(),
+      settlementAlgorithmVersion: 2,
     })
     return { transfers }
   })

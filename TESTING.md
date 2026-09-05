@@ -18,6 +18,8 @@
 - Confirmar que el jugador registrado agregado durante la partida reciba la notificación de invitación correspondiente.
 - Verificar que debajo del pozo figure la entrada promedio de jugadores con compras confirmadas y que un jugador tardío con $0 no reduzca ese valor.
 - La tarjeta activa debe mostrar nombre, fecha, cantidad de jugadores y admin.
+- Como admin, transferir el rol a otro jugador registrado y activo: el dashboard y el detalle deben actualizarse en tiempo real, el nuevo admin debe recibir push y el anterior debe perder los permisos administrativos.
+- Intentar transferir el rol desde una cuenta no admin, a un invitado o a un jugador retirado: todas las operaciones deben rechazarse.
 - Crear dos sesiones activas y comprobar que aparecen sin recargar; al cerrar una debe desaparecer del dashboard y aparecer en Historial.
 - Crear una sesión con dos invitados de igual nombre: sus compras, cash-outs y transferencias deben mantenerse separados.
 - Manipular desde consola el nombre de un usuario registrado y el `playerId` de un invitado al llamar a `createSession`: la Function debe usar el nombre canónico y generar otro ID de invitado.
@@ -41,6 +43,15 @@
 ## Cierre, liquidación y permisos
 
 - No permitir pasar a cash-outs mientras exista una solicitud pendiente.
+- Como jugador, solicitar una salida indicando las fichas; hasta que el admin confirme, bloquear sólo las compras de ese jugador.
+- Confirmar salidas con ganancia, pérdida, empate y cero fichas; mostrar el resultado correcto y sumar sus fichas al balance del pozo.
+- Comprobar que el admin debe transferir su rol antes de poder solicitar su propia salida.
+- Para una salida perdedora, no registrar ningún pago y verificar que la partida continúa y el jugador conserva su deuda para la liquidación final.
+- Registrar el pago completo a un jugador activo, confirmar como receptor y verificar que la deuda se traslada al custodio sin alterar las estadísticas de ganancias.
+- Usar un invitado como custodio y confirmar el pago desde el admin.
+- Dejar un pago declarado pendiente: la partida debe continuar, pero el cierre debe permanecer bloqueado hasta confirmarlo o cancelarlo.
+- Reactivar un jugador retirado, cargar una nueva compra y retirarlo otra vez; los eventos y pagos anteriores deben conservarse y contabilizarse.
+- Corregir una salida y un receptor: la versión anterior debe quedar en el historial, la vigente debe usarse en el cálculo y el pago corregido debe requerir nueva confirmación.
 - Completar cash-outs que sumen exactamente el pozo confirmado, revisar transferencias y cerrar. La sesión, transfers y estado deben actualizarse sin recargar.
 - Dejar al menos un cash-out vacío, usar un decimal, un negativo y un total distinto del pozo: la interfaz debe impedir continuar y la Function debe rechazar cualquier bypass.
 - Intentar guardar cash-outs y cerrar simultáneamente desde dos pestañas: los documentos deterministas y la transacción deben conservar un único resultado.

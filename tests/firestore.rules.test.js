@@ -220,6 +220,28 @@ describe('Firestore rules', () => {
     await assertFails(deleteDoc(doc(adminDb, 'cashouts/closed')))
   })
 
+  it('permite leer salidas y pagos a participantes pero reserva sus cambios a Functions', async () => {
+    await seedSession()
+    await seed('earlyExits/exit-1', {
+      sessionId: 'session-1', playerId: 'player', cashoutAmount: 500, status: 'confirmed', createdAt: now,
+    })
+    await seed('advancePayments/payment-1', {
+      sessionId: 'session-1', fromPlayerId: 'player', toPlayerId: 'admin', amount: 500, status: 'pending', createdAt: now,
+    })
+    const playerDb = testEnv.authenticatedContext('player').firestore()
+    const outsiderDb = testEnv.authenticatedContext('outsider').firestore()
+    await assertSucceeds(getDocs(query(
+      collection(playerDb, 'earlyExits'),
+      where('sessionId', '==', 'session-1'),
+      orderBy('createdAt', 'asc')
+    )))
+    await assertSucceeds(getDoc(doc(playerDb, 'advancePayments/payment-1')))
+    await assertFails(getDoc(doc(outsiderDb, 'earlyExits/exit-1')))
+    await assertFails(getDoc(doc(outsiderDb, 'advancePayments/payment-1')))
+    await assertFails(updateDoc(doc(playerDb, 'earlyExits/exit-1'), { cashoutAmount: 1 }))
+    await assertFails(updateDoc(doc(playerDb, 'advancePayments/payment-1'), { status: 'confirmed' }))
+  })
+
   it('s\u00f3lo permite a participantes marcar una liquidaci\u00f3n como pagada', async () => {
     await seedSession({ status: 'closed', closedAt: now })
     await seed('settlements/pending', {
@@ -234,6 +256,21 @@ describe('Firestore rules', () => {
     })
     await assertFails(updateDoc(doc(outsiderDb, 'settlements/second'), { status: 'paid' }))
     await assertFails(updateDoc(doc(playerDb, 'settlements/second'), { status: 'paid', amount: 1 }))
+  })
+
+  it('reconoce al admin transferido al marcar una liquidación', async () => {
+    await seedSession({ status: 'closed', closedAt: now, adminId: 'player' })
+    await seed('settlements/admin-only', {
+      sessionId: 'session-1', fromPlayerId: 'guest-1', toPlayerId: 'guest-2', amount: 100, status: 'pending', createdAt: now,
+    })
+    const newAdminDb = testEnv.authenticatedContext('player').firestore()
+    const oldAdminDb = testEnv.authenticatedContext('admin').firestore()
+    await assertSucceeds(updateDoc(doc(newAdminDb, 'settlements/admin-only'), { status: 'paid' }))
+
+    await seed('settlements/old-admin', {
+      sessionId: 'session-1', fromPlayerId: 'guest-1', toPlayerId: 'guest-2', amount: 100, status: 'pending', createdAt: now,
+    })
+    await assertFails(updateDoc(doc(oldAdminDb, 'settlements/old-admin'), { status: 'paid' }))
   })
 
   it('bloquea cerrar una sesión y crear settlements desde el cliente', async () => {

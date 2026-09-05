@@ -25,6 +25,12 @@ export async function addPlayersToSession({ sessionId, players }) {
   return result.data.added
 }
 
+export async function transferSessionAdmin({ sessionId, newAdminId }) {
+  const transfer = httpsCallable(functions, 'transferSessionAdmin')
+  const result = await transfer({ sessionId, newAdminId })
+  return result.data
+}
+
 export async function getSession(id) {
   const snap = await getDoc(doc(db, 'sessions', id))
   return snap.exists() ? { id: snap.id, ...snap.data() } : null

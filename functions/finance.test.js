@@ -6,11 +6,13 @@ import {
   buyinRequestId,
   cashoutDocumentId,
   confirmedContribution,
+  currentAdminId,
   formatSessionName,
   isValidAmount,
   isActiveSessionStatus,
   normalizeCashoutAmounts,
   normalizeHostName,
+  playerState,
 } from './finance.js'
 
 const players = [
@@ -76,5 +78,12 @@ describe('dominio financiero de Functions', () => {
   it('rechaza un segundo cierre sobre una partida ya cerrada', () => {
     expect(isActiveSessionStatus('active')).toBe(true)
     expect(isActiveSessionStatus('closed')).toBe(false)
+  })
+
+  it('mantiene compatibilidad con admin y estado de jugador anteriores', () => {
+    expect(currentAdminId({ adminId: 'nuevo', createdBy: 'creador' })).toBe('nuevo')
+    expect(currentAdminId({ createdBy: 'creador' })).toBe('creador')
+    expect(playerState({ displayName: 'Anterior' })).toBe('active')
+    expect(playerState({ state: 'departed' })).toBe('departed')
   })
 })

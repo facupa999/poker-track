@@ -1,4 +1,4 @@
-export const SESSION_SOURCES = ['session', 'buyins', 'cashouts', 'settlements']
+export const SESSION_SOURCES = ['session', 'buyins', 'cashouts', 'settlements', 'earlyExits', 'advancePayments']
 
 export function emptySessionReadiness() {
   return Object.fromEntries(SESSION_SOURCES.map((source) => [source, false]))
