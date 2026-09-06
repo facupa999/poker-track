@@ -205,7 +205,7 @@
           {#if isAdmin}
             <div class="admin-tools">
               <div class="inline-form compact">
-                <input type="number" min="0" max="100000000" step="1" placeholder={exit.cashoutAmount} bind:value={correctionAmounts[exit.id]} aria-label="Corregir fichas retiradas" disabled={disabled || Boolean(busyKey)} />
+                <input type="number" inputmode="numeric" min="0" max="100000000" step="1" placeholder={exit.cashoutAmount} bind:value={correctionAmounts[exit.id]} aria-label="Corregir fichas retiradas" disabled={disabled || Boolean(busyKey)} />
                 <button onclick={() => submitExitCorrection(exit)} disabled={disabled || Boolean(busyKey) || correctionAmounts[exit.id] === undefined || correctionAmounts[exit.id] === ''}>Corregir fichas</button>
               </div>
               {#if players.find((player) => keyOf(player) === exit.playerId)?.latestExitId === exit.id}
@@ -232,7 +232,7 @@
 </section>
 
 <style>
-  .early-exits { display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem; background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
+  .early-exits { display: flex; flex-direction: column; gap: 0.8rem; padding: 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
   h3, p { margin: 0; }
   .hint { color: var(--text-secondary); font-size: 0.85rem; }
   .request-row, .event-list, .event, .payment, .admin-tools { display: flex; flex-direction: column; gap: 0.5rem; }
@@ -241,7 +241,8 @@
   .inline-form input { width: 130px; }
   input, select { min-width: 0; padding: 0.55rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
   select { flex: 1; }
-  button { padding: 0.5rem 0.8rem; border: none; border-radius: var(--radius-sm); background: var(--primary); color: white; font-weight: 600; }
+  button { min-height: 44px; padding: 0.55rem 0.85rem; border: none; border-radius: var(--radius-sm); background: var(--primary); color: white; font-weight: 700; }
+  button:hover { background: var(--primary-hover); }
   button:disabled { opacity: 0.5; }
   .event { padding: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 0.88rem; }
   .event.pending, .payment.pending { background: var(--warning-bg); }
@@ -255,6 +256,8 @@
   .confirm { background: var(--success); }
   .danger { background: var(--danger); }
   .secondary { background: var(--surface-alt); color: var(--text); }
+  .confirm:hover, .danger:hover { filter: brightness(0.92); }
+  .secondary:hover { background: var(--chip-bg); }
   .compact { flex-wrap: wrap; }
   .compact input { flex: 1; }
   details { font-size: 0.82rem; color: var(--text-secondary); }

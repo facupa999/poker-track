@@ -38,6 +38,8 @@
   let newAdminId = $state('')
   let transferringAdmin = $state(false)
   let transferAdminError = $state('')
+  let showEarlyExits = $state(false)
+  let showAdminTools = $state(false)
 
   let loading = $derived(!isSessionReady(readiness))
   let isAdmin = $derived(session && auth.currentUser && (session.adminId || session.createdBy) === auth.currentUser.uid)
@@ -190,6 +192,10 @@
       transferringAdmin = false
     }
   }
+
+  function scrollToSection(id) {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
 </script>
 
 <div class="view">
@@ -226,46 +232,72 @@
         disabled={!online}
       />
 
-      <EarlyExitPanel
-        sessionId={session.id}
-        players={session.players}
-        {earlyExits}
-        {advancePayments}
-        currentUserId={auth.currentUser.uid}
-        {isAdmin}
-        disabled={!online || session.status !== 'active'}
-      />
+      <section class="collapsible-section">
+        <button
+          class="section-toggle"
+          aria-expanded={showEarlyExits}
+          onclick={() => showEarlyExits = !showEarlyExits}
+        >
+          <span>Salidas anticipadas</span>
+          <span class="section-count">{earlyExits.length}</span>
+        </button>
+        <div class="collapsible-content" class:collapsed={!showEarlyExits}>
+          <EarlyExitPanel
+            sessionId={session.id}
+            players={session.players}
+            {earlyExits}
+            {advancePayments}
+            currentUserId={auth.currentUser.uid}
+            {isAdmin}
+            disabled={!online || session.status !== 'active'}
+          />
+        </div>
+      </section>
 
       {#if isAdmin && phase === 'active'}
-        <div class="session-tools">
+        <section class="collapsible-section admin-section">
           <button
-            class="add-player-btn"
-            disabled={!online}
-            onclick={() => { latePlayers = []; addPlayersError = ''; showAddPlayers = true }}
-          >+ Agregar jugador durante la partida</button>
-          <button
-            class="admin-transfer-btn"
-            disabled={!online || adminCandidates.length === 0}
-            onclick={() => {
-              newAdminId = adminCandidates[0]?.userId || ''
-              transferAdminError = ''
-              showTransferAdmin = true
-            }}
-          >Cambiar admin</button>
-        </div>
+            class="section-toggle"
+            aria-expanded={showAdminTools}
+            onclick={() => showAdminTools = !showAdminTools}
+          >
+            <span>Herramientas de mesa</span>
+            <span class="toggle-symbol" aria-hidden="true">{showAdminTools ? '−' : '+'}</span>
+          </button>
+          <div class="collapsible-content" class:collapsed={!showAdminTools}>
+            <div class="session-tools">
+              <button
+                class="add-player-btn"
+                disabled={!online}
+                onclick={() => { latePlayers = []; addPlayersError = ''; showAddPlayers = true }}
+              >+ Agregar jugador durante la partida</button>
+              <button
+                class="admin-transfer-btn"
+                disabled={!online || adminCandidates.length === 0}
+                onclick={() => {
+                  newAdminId = adminCandidates[0]?.userId || ''
+                  transferAdminError = ''
+                  showTransferAdmin = true
+                }}
+              >Cambiar admin</button>
+            </div>
+          </div>
+        </section>
       {/if}
 
       {#if phase === 'active' && (currentPlayer || (isAdmin && activePlayers.length > 0))}
-        <BuyinForm
-          sessionId={session.id}
-          {currentPlayer}
-          players={activePlayers}
-          {isAdmin}
-          {pendingPlayerIds}
-          hasPending={buyins.some((buyin) => buyin.playerId === currentPlayer?.userId && buyin.status === 'pending')}
-          disabled={!online}
-          onAdded={() => {}}
-        />
+        <div id="buyin-section">
+          <BuyinForm
+            sessionId={session.id}
+            {currentPlayer}
+            players={activePlayers}
+            {isAdmin}
+            {pendingPlayerIds}
+            hasPending={buyins.some((buyin) => buyin.playerId === currentPlayer?.userId && buyin.status === 'pending')}
+            disabled={!online}
+            onAdded={() => {}}
+          />
+        </div>
       {/if}
 
       {#if isAdmin && phase === 'active'}
@@ -284,14 +316,16 @@
       {/if}
 
       {#if isAdmin && phase === 'cashout'}
-        <CashoutForm
-          sessionId={session.id}
-          players={activePlayers}
-          {cashouts}
-          expectedTotal={confirmedTotal - earlyCashoutTotal}
-          disabled={!online}
-          onDone={() => phase = 'settlement'}
-        />
+        <div id="cashout-section">
+          <CashoutForm
+            sessionId={session.id}
+            players={activePlayers}
+            {cashouts}
+            expectedTotal={confirmedTotal - earlyCashoutTotal}
+            disabled={!online}
+            onDone={() => phase = 'settlement'}
+          />
+        </div>
         <button class="secondary" onclick={() => phase = 'active'}>Cancelar</button>
       {/if}
 
@@ -317,6 +351,31 @@
       {/if}
     {/if}
   </main>
+
+  {#if !loading && session && (
+    (phase === 'active' && (currentPlayer || isAdmin)) ||
+    (phase === 'cashout' && isAdmin) ||
+    (phase === 'settlement' && isAdmin && session.status === 'active')
+  )}
+    <div class="mobile-action-bar" aria-label="Acciones principales">
+      {#if phase === 'active'}
+        {#if currentPlayer || (isAdmin && activePlayers.length > 0)}
+          <button class="mobile-primary" onclick={() => scrollToSection('buyin-section')}>Nueva compra</button>
+        {/if}
+        {#if isAdmin}
+          <button class="mobile-accent" onclick={() => phase = 'cashout'} disabled={!canClose()}>Finalizar</button>
+        {/if}
+      {:else if phase === 'cashout' && isAdmin}
+        <button class="mobile-secondary" onclick={() => phase = 'active'}>Volver</button>
+        <button class="mobile-primary" onclick={() => scrollToSection('cashout-section')}>Completar cash-outs</button>
+      {:else if phase === 'settlement' && isAdmin && session.status === 'active'}
+        <button class="mobile-secondary" onclick={() => phase = 'cashout'} disabled={finalizing}>Editar</button>
+        <button class="mobile-accent" onclick={handleFinalize} disabled={finalizing || !canFinalize()}>
+          {finalizing ? 'Cerrando...' : 'Cerrar sesión'}
+        </button>
+      {/if}
+    </div>
+  {/if}
 </div>
 
 {#if showAddPlayers}
@@ -354,28 +413,33 @@
 
 <style>
   .view { display: flex; flex-direction: column; min-height: 100dvh; }
-  header { display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1rem; background: var(--primary); color: white; }
-  header button { background: transparent; border: 1px solid rgba(255,255,255,0.55); color: white; padding: 0.5rem 0.75rem; border-radius: var(--radius-sm); min-width: 44px; min-height: 44px; display: grid; place-items: center; }
+  header { display: flex; align-items: center; gap: 0.65rem; min-height: var(--header-h); padding: 0.75rem clamp(1rem, 4vw, 2.5rem); background: var(--primary); color: white; box-shadow: 0 8px 28px rgba(5, 32, 26, 0.16); }
+  header button { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.22); color: white; padding: 0.5rem 0.75rem; border-radius: var(--radius-sm); min-width: 44px; min-height: 44px; display: grid; place-items: center; }
+  header button:hover { background: rgba(255,255,255,0.13); border-color: rgba(255,255,255,0.42); }
   .title-group { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 0.1rem; }
-  .title-group h1 { font-size: 1.05rem; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .title-group span { font-size: 0.75rem; color: rgba(255,255,255,0.8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .admin-badge, .phase-badge { font-size: 0.65rem; padding: 0.15rem 0.4rem; border-radius: 4px; }
+  .title-group h1 { font-size: 1.08rem; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: -0.02em; }
+  .title-group span { font-size: 0.78rem; color: rgba(255,255,255,0.72); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .admin-badge, .phase-badge { font-size: 0.68rem; font-weight: 750; padding: 0.22rem 0.5rem; border-radius: 999px; }
   .admin-badge { background: var(--accent); }
   .phase-badge { background: var(--success); }
   .export-btn { font-size: 0.75rem; font-weight: 600; }
   .export-btn:disabled { opacity: 0.5; }
-  main { flex: 1; padding: 1rem; padding-bottom: calc(1rem + var(--safe-b)); display: flex; flex-direction: column; gap: 0.75rem; }
+  main { flex: 1; width: min(100%, 860px); margin: 0 auto; padding: clamp(1rem, 3vw, 2rem); padding-bottom: calc(2rem + var(--safe-b)); display: flex; flex-direction: column; gap: 0.9rem; }
   .status { text-align: center; color: var(--text-secondary); margin-top: 3rem; }
   .error { text-align: center; color: var(--danger); margin-top: 2rem; background: var(--danger-bg); padding: 1rem; border-radius: var(--radius); }
   .error button { margin-top: 0.65rem; border: 1px solid currentColor; background: transparent; color: inherit; padding: 0.45rem 0.8rem; border-radius: var(--radius-sm); }
   .offline { margin: 0; padding: 0.6rem; border-radius: var(--radius-sm); color: var(--warning-text); background: var(--warning-bg); text-align: center; font-size: 0.85rem; }
   .actions { display: flex; flex-direction: column; gap: 0.5rem; }
   .warning { font-size: 0.85rem; color: var(--warning-text); text-align: center; background: var(--warning-bg); padding: 0.5rem; border-radius: var(--radius-sm); }
-  .close-btn { padding: 0.75rem; background: var(--accent); color: white; border: none; border-radius: var(--radius-sm); font-size: 1rem; font-weight: 600; }
-  .secondary { padding: 0.6rem; background: var(--surface-alt); color: var(--text); border: none; border-radius: var(--radius-sm); font-size: 0.95rem; }
-  .add-player-btn { padding: 0.65rem; background: var(--surface); color: var(--link); border: 1px solid var(--link); border-radius: var(--radius-sm); font-size: 0.95rem; font-weight: 600; }
+  .close-btn { min-height: 48px; padding: 0.75rem; background: var(--accent); color: white; border: none; border-radius: var(--radius-sm); font-size: 1rem; font-weight: 700; box-shadow: 0 7px 18px color-mix(in srgb, var(--accent) 22%, transparent); }
+  .close-btn:hover { background: var(--accent-hover); }
+  .secondary { min-height: 46px; padding: 0.6rem; background: var(--surface-alt); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 0.95rem; }
+  .secondary:hover { background: var(--chip-bg); }
+  .add-player-btn { min-height: 46px; padding: 0.65rem; background: var(--surface); color: var(--link); border: 1px solid color-mix(in srgb, var(--link) 55%, var(--border)); border-radius: var(--radius-sm); font-size: 0.95rem; font-weight: 700; }
+  .add-player-btn:hover { background: var(--success-bg); }
   .session-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
-  .admin-transfer-btn { padding: 0.65rem; background: var(--surface); color: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius-sm); font-size: 0.95rem; font-weight: 600; }
+  .admin-transfer-btn { min-height: 46px; padding: 0.65rem; background: var(--surface); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border)); border-radius: var(--radius-sm); font-size: 0.95rem; font-weight: 700; }
+  .admin-transfer-btn:hover { background: var(--danger-bg); }
   .close-btn:disabled, .secondary:disabled, .add-player-btn:disabled, .admin-transfer-btn:disabled { opacity: 0.5; }
   .modal-copy { margin: 0; color: var(--text-secondary); font-size: 0.9rem; }
   .modal-actions { display: flex; gap: 0.75rem; justify-content: flex-end; }
@@ -383,10 +447,51 @@
   .confirm-add:disabled { opacity: 0.5; }
   .error-inline { color: var(--danger); background: var(--danger-bg); padding: 0.6rem; border-radius: var(--radius-sm); margin: 0; }
   select { width: 100%; padding: 0.6rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
+  .section-toggle { display: none; }
+  .mobile-action-bar { display: none; }
 
   @media (max-width: 520px) {
     .admin-badge, .phase-badge { display: none; }
     header { padding-inline: 0.65rem; }
     .session-tools { grid-template-columns: 1fr; }
+    main { padding-bottom: calc(7rem + var(--safe-b)); }
+    .collapsible-section { display: flex; flex-direction: column; gap: 0.6rem; }
+    .section-toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      min-height: 48px;
+      padding: 0.7rem 0.85rem;
+      color: var(--text);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-weight: 700;
+      text-align: left;
+      box-shadow: var(--shadow-sm);
+    }
+    .section-count, .toggle-symbol { display: grid; place-items: center; min-width: 28px; height: 28px; padding: 0 0.4rem; color: var(--link); background: var(--success-bg); border-radius: 999px; font-size: 0.8rem; }
+    .collapsible-content.collapsed { display: none; }
+    .actions > button, main > .secondary { display: none; }
+    .mobile-action-bar {
+      position: fixed;
+      inset: auto 0 0;
+      z-index: 45;
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: 1fr;
+      gap: 0.6rem;
+      padding: 0.65rem max(0.8rem, var(--safe-r)) calc(0.65rem + var(--safe-b)) max(0.8rem, var(--safe-l));
+      background: color-mix(in srgb, var(--surface-raised) 94%, transparent);
+      border-top: 1px solid var(--border);
+      box-shadow: 0 -12px 34px rgba(5, 32, 26, 0.16);
+      backdrop-filter: blur(18px);
+    }
+    .mobile-action-bar button { min-height: 50px; padding: 0.65rem 0.8rem; border-radius: var(--radius-sm); font-weight: 750; }
+    .mobile-primary { color: white; background: var(--primary); border: 0; }
+    .mobile-accent { color: white; background: var(--accent); border: 0; }
+    .mobile-secondary { color: var(--text); background: var(--surface-alt); border: 1px solid var(--border); }
+    .mobile-action-bar button:disabled { opacity: 0.5; }
   }
 </style>

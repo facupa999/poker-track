@@ -103,11 +103,11 @@
 <style>
   .selector { display: flex; flex-direction: column; gap: 1rem; }
   .selected { list-style: none; display: flex; flex-direction: column; gap: 0.5rem; }
-  .selected li { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem; background: var(--surface); border-radius: var(--radius); border: 1px solid var(--border); }
+  .selected li { display: flex; align-items: center; gap: 0.5rem; padding: 0.65rem 0.75rem; background: var(--surface-alt); border-radius: var(--radius-sm); border: 1px solid var(--border); }
   .badge { font-size: 0.75rem; color: var(--text-secondary); background: var(--surface-alt); padding: 0.15rem 0.4rem; border-radius: 4px; }
   .remove { margin-left: auto; background: none; border: none; color: var(--danger); font-size: 1.1rem; cursor: pointer; }
   .add-registered { position: relative; display: flex; flex-direction: column; gap: 0.35rem; }
-  .suggestions { position: absolute; top: 100%; left: 0; right: 0; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); max-height: 200px; overflow-y: auto; z-index: 10; }
+  .suggestions { position: absolute; top: calc(100% + 0.3rem); left: 0; right: 0; list-style: none; background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius); max-height: 200px; overflow-y: auto; z-index: 10; box-shadow: var(--shadow); }
   .suggestions .suggestion-item { display: block; width: 100%; padding: 0.5rem; cursor: pointer; background: none; border: none; text-align: left; font-size: 0.95rem; }
   .suggestions .suggestion-item:hover { background: var(--surface-alt); }
   .error { font-size: 0.85rem; color: var(--danger); text-align: center; padding: 0.5rem; background: var(--danger-bg); border-radius: var(--radius-sm); }
@@ -117,6 +117,7 @@
   .guest-controls input { flex: 1; min-width: 0; }
   label { font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); }
   input { padding: 0.6rem; border: 1px solid var(--border); border-radius: var(--radius); font-size: 0.95rem; }
-  button { padding: 0.6rem 1rem; background: var(--primary); color: white; border: none; border-radius: var(--radius); cursor: pointer; }
+  button { padding: 0.6rem 1rem; background: var(--primary); color: white; border: none; border-radius: var(--radius-sm); cursor: pointer; font-weight: 700; }
+  button:hover { background: var(--primary-hover); }
   button:disabled { opacity: 0.5; }
 </style>

@@ -2,6 +2,7 @@
   import { push } from 'svelte-spa-router'
   import { auth } from '../lib/auth.js'
   import { getPlayerStats } from '../lib/services/statsService.js'
+  import MobileNav from '../components/MobileNav.svelte'
 
   let stats = $state(null)
   let loading = $state(true)
@@ -36,7 +37,7 @@
 
 <div class="layout">
   <header>
-    <button onclick={() => push('/')}>← Volver</button>
+    <button class="back-button" onclick={() => push('/')}>← Volver</button>
     <h1>Estadísticas</h1>
   </header>
 
@@ -75,37 +76,45 @@
       </div>
     {/if}
   </main>
+  <MobileNav active="stats" />
 </div>
 
 <style>
   .layout { display: flex; flex-direction: column; min-height: 100dvh; }
-  header { display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1rem; background: var(--primary); color: white; }
-  header button { background: transparent; border: 1px solid rgba(255,255,255,0.5); color: white; padding: 0.5rem 0.85rem; border-radius: var(--radius-sm); min-height: 44px; }
-  header h1 { font-size: 1.1rem; margin: 0; flex: 1; }
-  main { flex: 1; padding: 1rem; }
+  header { display: flex; align-items: center; gap: 0.75rem; min-height: var(--header-h); padding: 0.75rem clamp(1rem, 4vw, 2.5rem); background: var(--primary); color: white; box-shadow: 0 8px 28px rgba(5, 32, 26, 0.16); }
+  header button { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.22); color: white; padding: 0.5rem 0.85rem; border-radius: var(--radius-sm); min-height: 44px; }
+  header button:hover { background: rgba(255,255,255,0.13); border-color: rgba(255,255,255,0.42); }
+  header h1 { font-size: 1.15rem; margin: 0; flex: 1; letter-spacing: -0.025em; }
+  main { flex: 1; width: min(100%, 980px); margin: 0 auto; padding: clamp(1.5rem, 4vw, 3rem) clamp(1rem, 4vw, 2rem); }
   .status { text-align: center; color: var(--text-secondary); margin-top: 3rem; }
   .error { text-align: center; color: var(--danger); margin-top: 2rem; background: var(--danger-bg); padding: 1rem; border-radius: var(--radius); }
   .error button { margin-top: 0.6rem; padding: 0.45rem 0.8rem; border: 1px solid currentColor; color: inherit; background: transparent; border-radius: var(--radius-sm); }
-  .summary { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.5rem; margin-bottom: 1.5rem; }
-  .stat-card { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow-sm); padding: 0.75rem; display: flex; flex-direction: column; gap: 0.25rem; }
-  .stat-card.total { grid-column: 1 / -1; background: var(--primary); color: white; }
-  .stat-label { font-size: 0.8rem; color: var(--text-secondary); }
+  .summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.8rem; margin-bottom: 2rem; }
+  .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); padding: 1rem; display: flex; flex-direction: column; gap: 0.35rem; }
+  .stat-card.total { grid-column: span 2; background: linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 75%, var(--success))); color: white; border-color: transparent; }
+  .stat-label { font-size: 0.82rem; color: var(--text-secondary); }
   .stat-card.total .stat-label { color: rgba(255,255,255,0.8); }
-  .stat-value { font-size: 1.2rem; font-weight: 700; }
+  .stat-value { font-size: clamp(1.25rem, 3vw, 1.7rem); font-weight: 780; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
   .pos { color: var(--success); }
   .neg { color: var(--danger); }
   .stat-card.total .pos { color: #bbf7d0; }
   .stat-card.total .neg { color: #fecaca; }
-  h2 { font-size: 0.95rem; margin: 0 0 0.5rem; color: var(--text-secondary); }
-  .session-list { display: flex; flex-direction: column; gap: 0.5rem; }
-  .session-row { display: grid; grid-template-columns: minmax(120px, 1fr) auto repeat(3, minmax(85px, auto)); gap: 0.75rem; align-items: center; width: 100%; padding: 0.8rem; background: var(--surface); color: var(--text); border: none; border-radius: var(--radius); box-shadow: var(--shadow-sm); text-align: left; }
+  h2 { font-size: 0.8rem; margin: 0 0 0.75rem; color: var(--text-secondary); font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+  .session-list { display: flex; flex-direction: column; gap: 0.65rem; }
+  .session-row { display: grid; grid-template-columns: minmax(120px, 1fr) auto repeat(3, minmax(85px, auto)); gap: 0.75rem; align-items: center; width: 100%; padding: 0.95rem 1rem; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); text-align: left; }
+  .session-row:hover { border-color: color-mix(in srgb, var(--link) 45%, var(--border)); box-shadow: var(--shadow); }
   .row-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row-meta { color: var(--text-secondary); font-size: 0.78rem; }
-  .metric { display: flex; flex-direction: column; align-items: flex-end; gap: 0.1rem; font-size: 0.85rem; }
-  .metric small { color: var(--text-secondary); font-size: 0.68rem; }
+  .metric { display: flex; flex-direction: column; align-items: flex-end; gap: 0.1rem; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+  .metric small { color: var(--text-secondary); font-size: 0.75rem; }
   .metric.net { font-weight: 700; }
 
   @media (max-width: 640px) {
+    .layout { padding-bottom: calc(4.8rem + var(--safe-b)); }
+    header { padding-inline: 1rem; }
+    .back-button { display: none; }
+    .summary { grid-template-columns: repeat(2, 1fr); }
+    .stat-card.total { grid-column: 1 / -1; }
     .session-row { grid-template-columns: repeat(3, 1fr); }
     .row-name { grid-column: 1 / -1; }
     .row-meta { grid-column: 1 / -1; }

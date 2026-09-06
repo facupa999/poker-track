@@ -9,8 +9,9 @@
 </main>
 
 <style>
-  .not-found { min-height: 100dvh; display: grid; place-content: center; gap: 0.75rem; padding: 1.5rem; text-align: center; }
-  h1 { font-size: 1.4rem; }
+  .not-found { width: min(calc(100% - 2rem), 460px); min-height: auto; margin: 15dvh auto 0; display: grid; place-content: center; gap: 0.75rem; padding: clamp(2rem, 6vw, 3rem); text-align: center; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
+  h1 { font-size: 1.55rem; letter-spacing: -0.03em; }
   p { color: var(--text-secondary); }
-  button { padding: 0.7rem 1rem; border: 0; border-radius: var(--radius-sm); background: var(--primary); color: white; font-weight: 600; }
+  button { min-height: 46px; padding: 0.7rem 1rem; border: 0; border-radius: var(--radius-sm); background: var(--primary); color: white; font-weight: 700; }
+  button:hover { background: var(--primary-hover); }
 </style>

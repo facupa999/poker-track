@@ -84,13 +84,14 @@
 </form>
 
 <style>
-  .buyin-form { display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem; background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
-  h3 { margin: 0; font-size: 1rem; }
+  .buyin-form { display: flex; flex-direction: column; gap: 0.8rem; padding: 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
+  h3 { margin: 0; font-size: 1.04rem; letter-spacing: -0.015em; }
   .hint { margin: -0.35rem 0 0; color: var(--text-secondary); font-size: 0.85rem; }
   .field { display: flex; flex-direction: column; gap: 0.3rem; }
   .field label { font-size: 0.8rem; color: var(--text-secondary); font-weight: 600; }
   select, input { padding: 0.65rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
-  button { padding: 0.65rem; background: var(--primary); color: white; border: none; border-radius: var(--radius-sm); font-weight: 600; }
+  button { min-height: 46px; padding: 0.65rem; background: var(--primary); color: white; border: none; border-radius: var(--radius-sm); font-weight: 700; }
+  button:hover { background: var(--primary-hover); }
   button:disabled { opacity: 0.5; }
   .error, .pending { margin: 0; font-size: 0.85rem; text-align: center; padding: 0.5rem; border-radius: var(--radius-sm); }
   .error { color: var(--danger); background: var(--danger-bg); }

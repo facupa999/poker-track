@@ -47,16 +47,17 @@
 </div>
 
 <style>
-  .transfer-list { padding: 1rem; background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
-  .transfer-list h3 { margin: 0 0 0.75rem; font-size: 1rem; }
+  .transfer-list { padding: 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
+  .transfer-list h3 { margin: 0 0 0.75rem; font-size: 1.04rem; letter-spacing: -0.015em; }
   .empty { color: var(--success); text-align: center; font-weight: 600; padding: 1rem; }
   ul { list-style: none; display: flex; flex-direction: column; gap: 0.5rem; }
   .transfer { display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
   .transfer.paid { background: var(--success-bg); border-color: var(--success); }
   .arrow { display: flex; align-items: center; gap: 0.5rem; font-size: 0.95rem; flex-wrap: wrap; }
-  .amt { color: var(--accent); font-weight: 700; }
+  .amt { color: var(--accent); font-weight: 780; font-variant-numeric: tabular-nums; }
   .paid-badge { color: var(--success); font-weight: 600; font-size: 0.85rem; }
   .error { color: var(--danger); font-size: 0.85rem; margin-bottom: 0.75rem; }
-  button { padding: 0.45rem 0.9rem; background: var(--primary); color: white; border: none; border-radius: var(--radius-sm); cursor: pointer; font-size: 0.85rem; font-weight: 600; }
+  button { padding: 0.5rem 0.9rem; background: var(--primary); color: white; border: none; border-radius: var(--radius-sm); cursor: pointer; font-size: 0.85rem; font-weight: 700; }
+  button:hover { background: var(--primary-hover); }
   button:disabled { opacity: 0.5; }
 </style>
