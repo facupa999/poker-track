@@ -42,9 +42,9 @@
     z-index: 50;
   }
   .install-btn {
-    background: white;
-    color: var(--primary);
-    border: none;
+    background: var(--surface);
+    color: var(--link);
+    border: 1px solid var(--border);
     padding: 0.6rem 1.2rem;
     border-radius: var(--radius);
     font-size: 0.9rem;
@@ -53,6 +53,7 @@
     cursor: pointer;
     box-shadow: var(--shadow-lg);
   }
+  .install-btn:hover { background: var(--surface-alt); }
   .ios-hint {
     font-size: 0.8rem;
     color: var(--text-secondary);
@@ -61,5 +62,10 @@
     padding: 0.6rem 1rem;
     border-radius: var(--radius);
     box-shadow: var(--shadow-lg);
+  }
+
+  @media (max-width: 720px) {
+    .pwa-banner { right: 5.5rem; bottom: calc(5.35rem + var(--safe-b)); left: 0.75rem; }
+    .ios-hint { width: fit-content; max-width: 100%; }
   }
 </style>

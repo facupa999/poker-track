@@ -4,6 +4,7 @@ import { db } from '../firebase.js'
 const sessionsCol = collection(db, 'sessions')
 const buyinsCol = collection(db, 'buyins')
 const cashoutsCol = collection(db, 'cashouts')
+const earlyExitsCol = collection(db, 'earlyExits')
 
 export async function getPlayerStats(userId) {
   const q = query(
@@ -20,13 +21,15 @@ export async function getPlayerStats(userId) {
   let profitableSessions = 0
 
   for (const s of sessions) {
-    const [buyins, cashouts] = await Promise.all([
+    const [buyins, cashouts, earlyExits] = await Promise.all([
       getDocs(query(buyinsCol, where('sessionId', '==', s.id))),
       getDocs(query(cashoutsCol, where('sessionId', '==', s.id))),
+      getDocs(query(earlyExitsCol, where('sessionId', '==', s.id))),
     ])
 
     const buyinList = buyins.docs.map((d) => ({ id: d.id, ...d.data() }))
     const cashoutList = cashouts.docs.map((d) => ({ id: d.id, ...d.data() }))
+    const earlyExitList = earlyExits.docs.map((d) => ({ id: d.id, ...d.data() }))
 
     const playerBuyins = buyinList
       .filter((b) => b.playerId === userId && b.status === 'confirmed')
@@ -35,6 +38,9 @@ export async function getPlayerStats(userId) {
     const playerCashouts = cashoutList
       .filter((c) => c.playerId === userId)
       .reduce((s, c) => s + c.amount, 0)
+      + earlyExitList
+        .filter((exit) => exit.playerId === userId && exit.status === 'confirmed')
+        .reduce((sum, exit) => sum + exit.cashoutAmount, 0)
 
     const net = playerCashouts - playerBuyins
 

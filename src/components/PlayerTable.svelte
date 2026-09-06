@@ -65,6 +65,8 @@
           {#if row.seatNumber}<span class="seat">Lugar {row.seatNumber}</span>{/if}
           {row.displayName}
           {#if !row.userId}<span class="badge">inv</span>{/if}
+          {#if (row.state || 'active') === 'departed'}<span class="state-badge departed">retirado</span>{/if}
+          {#if row.state === 'exit_pending'}<span class="state-badge pending-exit">salida pendiente</span>{/if}
           {#if isAdmin && row.pending.length > 0}
             <span class="pending-badge">{row.pending.length} pend.</span>
           {/if}
@@ -145,7 +147,8 @@
     background: var(--surface);
     border-radius: var(--radius);
     box-shadow: var(--shadow-sm);
-    padding: 0.75rem 1rem;
+    border: 1px solid var(--border);
+    padding: 0.9rem 1rem;
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
@@ -173,6 +176,10 @@
     border-radius: 4px;
   }
 
+  .state-badge { font-size: 0.65rem; padding: 0.1rem 0.35rem; border-radius: 4px; }
+  .state-badge.departed { color: var(--text-secondary); background: var(--surface-alt); }
+  .state-badge.pending-exit { color: var(--warning-text); background: var(--warning-bg); }
+
   .seat {
     font-size: 0.72rem;
     color: white;
@@ -190,8 +197,9 @@
   }
 
   .total {
-    font-weight: 700;
-    font-size: 1.1rem;
+    font-weight: 780;
+    font-size: 1.12rem;
+    font-variant-numeric: tabular-nums;
   }
 
   .buyins {
@@ -201,9 +209,9 @@
   }
 
   .chip {
-    font-size: 0.8rem;
-    padding: 0.2rem 0.5rem;
-    border-radius: 6px;
+    font-size: 0.82rem;
+    padding: 0.25rem 0.55rem;
+    border-radius: 999px;
     background: var(--chip-bg);
     display: inline-flex;
     align-items: center;
@@ -219,8 +227,11 @@
     border: none;
     color: var(--danger);
     cursor: pointer;
-    font-size: 0.7rem;
-    padding: 0 0 0 0.15rem;
+    width: 32px;
+    height: 32px;
+    margin: -0.35rem -0.4rem -0.35rem 0;
+    font-size: 0.78rem;
+    padding: 0;
     line-height: 1;
     opacity: 0.6;
   }
@@ -233,15 +244,16 @@
   .canc { color: var(--text-secondary); }
 
   .pot-summary {
-    background: var(--primary);
+    background: linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 74%, var(--success)));
     color: white;
     border-radius: var(--radius);
     overflow: hidden;
+    box-shadow: var(--shadow);
   }
 
   .pot-row, .average-row { display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1rem; }
   .pot-row { font-size: 1rem; }
-  .pot-row strong { font-size: 1.15rem; }
+  .pot-row strong { font-size: 1.22rem; font-variant-numeric: tabular-nums; }
   .average-row { border-top: 1px solid rgba(255,255,255,0.2); font-size: 0.9rem; }
   .average-row strong { font-size: 1rem; }
 
@@ -253,7 +265,7 @@
     align-items: center;
     padding: 0.6rem 0.75rem;
     border: 1px solid var(--border);
-    border-radius: var(--radius);
+    border-radius: var(--radius-sm);
     margin-bottom: 0.5rem;
   }
 
@@ -277,6 +289,8 @@
 
   .btn-confirm { background: var(--success); color: white; }
   .btn-reject { background: var(--danger); color: white; }
+  .btn-confirm:hover { filter: brightness(0.92); }
+  .btn-reject:hover { filter: brightness(0.92); }
   .action-error { color: var(--danger); background: var(--danger-bg); padding: 0.6rem; border-radius: var(--radius-sm); font-size: 0.85rem; }
   .cancel-panel { display: flex; flex-direction: column; gap: 0.45rem; padding: 0.65rem; background: var(--danger-bg); border-radius: var(--radius-sm); }
   .cancel-panel label { color: var(--danger); font-size: 0.82rem; font-weight: 600; }

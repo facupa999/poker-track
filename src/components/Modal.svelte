@@ -62,7 +62,8 @@
   .overlay {
     position: fixed;
     inset: 0;
-    background: rgba(0,0,0,0.55);
+    background: rgba(3, 18, 14, 0.68);
+    backdrop-filter: blur(6px);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -74,7 +75,7 @@
     background: var(--surface);
     color: var(--text);
     border-radius: var(--radius-lg);
-    padding: 1.5rem;
+    padding: clamp(1.25rem, 5vw, 2rem);
     width: 100%;
     max-width: 480px;
     max-height: 90dvh;
@@ -82,10 +83,23 @@
     display: flex;
     flex-direction: column;
     gap: 1rem;
+    border: 1px solid var(--border);
     box-shadow: var(--shadow-lg);
     outline: none;
   }
 
   .modal:focus-visible { box-shadow: 0 0 0 3px var(--focus), var(--shadow-lg); }
-  h2 { margin: 0; font-size: 1.15rem; }
+  h2 { margin: 0; font-size: 1.3rem; letter-spacing: -0.025em; }
+
+  @media (max-width: 520px) {
+    .overlay { align-items: flex-end; padding: 0; }
+    .modal {
+      max-width: none;
+      max-height: 92dvh;
+      padding: 1.25rem 1rem calc(1.25rem + var(--safe-b));
+      border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+      border-bottom: 0;
+    }
+    .modal::before { content: ''; width: 42px; height: 4px; margin: -0.3rem auto 0.1rem; border-radius: 999px; background: var(--border-strong); }
+  }
 </style>

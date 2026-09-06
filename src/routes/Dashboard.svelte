@@ -5,6 +5,7 @@
   import { enableNotifications } from '../lib/notifications.js'
   import PlayerSelector from '../components/PlayerSelector.svelte'
   import Modal from '../components/Modal.svelte'
+  import MobileNav from '../components/MobileNav.svelte'
   import { toggleTheme, getTheme } from '../lib/theme.js'
 
   let dark = $state(getTheme() === 'dark')
@@ -88,7 +89,10 @@
 
 <div class="layout">
   <header>
-    <h1>Poker Track</h1>
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">PT</span>
+      <h1>Poker Track</h1>
+    </div>
     <button
       class="menu-btn"
       aria-label="Abrir menú"
@@ -96,9 +100,9 @@
       onclick={() => showMenu = !showMenu}
     >Menú</button>
     <nav class:open={showMenu} class="header-actions" aria-label="Navegación principal">
-      <button class="btn-outline" onclick={() => navigate('/history')}>Historial</button>
-      <button class="btn-outline" onclick={() => navigate('/stats')}>Estadísticas</button>
-      <button class="btn-outline" onclick={() => navigate('/profile')}>Perfil</button>
+      <button class="btn-outline primary-nav" onclick={() => navigate('/history')}>Historial</button>
+      <button class="btn-outline primary-nav" onclick={() => navigate('/stats')}>Estadísticas</button>
+      <button class="btn-outline primary-nav" onclick={() => navigate('/profile')}>Perfil</button>
       <button
         class="btn-outline"
         onclick={handleNotifications}
@@ -116,7 +120,13 @@
   </header>
 
   <main>
-    <h2>Partidas activas</h2>
+    <div class="main-heading">
+      <div>
+        <p class="eyebrow">Tu mesa</p>
+        <h2>Partidas activas</h2>
+      </div>
+      <button class="new-session-button" onclick={openCreateModal}>Nueva partida</button>
+    </div>
     {#if actionMessage}
       <p class="action-message" class:failed={actionFailed} role={actionFailed ? 'alert' : 'status'}>{actionMessage}</p>
     {/if}
@@ -130,8 +140,10 @@
       <p class="empty-state" aria-live="polite">Cargando...</p>
     {:else if sessions.length === 0}
       <div class="empty-state">
-        <p>No tenés partidas activas</p>
+        <span class="empty-mark" aria-hidden="true">PT</span>
+        <p><strong>No tenés partidas activas</strong></p>
         <p class="sub">Creá una nueva o esperá que te inviten</p>
+        <button onclick={openCreateModal}>Crear una partida</button>
       </div>
     {:else}
       <div class="session-list">
@@ -149,6 +161,7 @@
   </main>
 
   <button class="fab" aria-label="Crear nueva partida" onclick={openCreateModal}>+</button>
+  <MobileNav active="table" />
 </div>
 
 {#if showModal}
@@ -173,26 +186,38 @@
 
 <style>
   .layout { display: flex; flex-direction: column; min-height: 100dvh; }
-  header { display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1rem; background: var(--primary); color: white; position: relative; }
-  header h1 { font-size: 1.2rem; margin: 0; }
+  header { display: flex; justify-content: space-between; align-items: center; min-height: var(--header-h); padding: 0.75rem clamp(1rem, 4vw, 2.5rem); background: color-mix(in srgb, var(--primary) 96%, transparent); color: white; position: sticky; top: 0; z-index: 30; border-bottom: 1px solid rgba(255,255,255,0.1); box-shadow: 0 8px 28px rgba(5, 32, 26, 0.16); backdrop-filter: blur(14px); }
+  .brand { display: flex; align-items: center; gap: 0.7rem; }
+  .brand-mark { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; color: var(--primary); background: white; font-size: 0.72rem; font-weight: 900; letter-spacing: -0.04em; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.45), 0 5px 16px rgba(0,0,0,0.15); }
+  header h1 { font-size: 1.15rem; margin: 0; letter-spacing: -0.025em; }
   .header-actions { display: flex; gap: 0.5rem; }
   .menu-btn { display: none; }
-  .btn-outline, .menu-btn { background: transparent; border: 1px solid rgba(255,255,255,0.55); color: white; padding: 0.4rem 0.75rem; border-radius: var(--radius-sm); font-size: 0.85rem; min-height: 44px; }
+  .btn-outline, .menu-btn { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.2); color: white; padding: 0.45rem 0.8rem; border-radius: var(--radius-sm); font-size: 0.875rem; min-height: 42px; font-weight: 650; }
+  .btn-outline:not(:disabled):hover, .menu-btn:hover { background: rgba(255,255,255,0.13); border-color: rgba(255,255,255,0.42); }
   .btn-outline:disabled { opacity: 0.65; }
-  main { flex: 1; padding: 1rem; }
-  h2 { font-size: 1.1rem; margin-bottom: 1rem; }
-  .empty-state { text-align: center; color: var(--text-secondary); margin-top: 3rem; }
-  .empty-state .sub { font-size: 0.85rem; margin-top: 0.3rem; }
+  main { flex: 1; width: min(100%, 980px); margin: 0 auto; padding: clamp(1.5rem, 4vw, 3.5rem) clamp(1rem, 4vw, 2rem) 6rem; }
+  .main-heading { display: flex; align-items: end; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; }
+  .eyebrow { margin-bottom: 0.2rem; color: var(--link); font-size: 0.76rem; font-weight: 800; letter-spacing: 0.13em; text-transform: uppercase; }
+  h2 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.1; letter-spacing: -0.035em; }
+  .new-session-button, .empty-state button { min-height: 44px; padding: 0.7rem 1rem; color: white; background: var(--accent); border: 0; border-radius: var(--radius-sm); font-weight: 750; box-shadow: 0 7px 18px color-mix(in srgb, var(--accent) 24%, transparent); }
+  .new-session-button:hover, .empty-state button:hover { background: var(--accent-hover); }
+  .empty-state { text-align: center; color: var(--text-secondary); margin: clamp(2rem, 8vw, 5rem) auto 0; max-width: 420px; padding: clamp(2rem, 6vw, 3.25rem); background: color-mix(in srgb, var(--surface) 88%, transparent); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
+  .empty-state strong { color: var(--text); font-size: 1.08rem; }
+  .empty-state .sub { font-size: 0.9rem; margin: 0.35rem 0 1.25rem; line-height: 1.5; }
+  .empty-mark { display: grid; place-items: center; width: 54px; height: 54px; margin: 0 auto 1rem; border-radius: 17px; background: var(--surface-alt); color: var(--link); border: 1px solid var(--border); font-size: 0.8rem; font-weight: 900; }
   .error, .action-message { text-align: center; margin-bottom: 1rem; padding: 0.75rem; border-radius: var(--radius); }
   .error { color: var(--danger); background: var(--danger-bg); }
   .error button { margin-top: 0.5rem; border: 1px solid currentColor; color: inherit; background: transparent; border-radius: var(--radius-sm); padding: 0.45rem 0.8rem; }
   .action-message { color: var(--success); background: var(--success-bg); }
   .action-message.failed { color: var(--danger); background: var(--danger-bg); }
-  .session-list { display: flex; flex-direction: column; gap: 0.5rem; }
-  .session-card { display: flex; flex-direction: column; gap: 0.3rem; width: 100%; padding: 1rem; background: var(--surface); color: var(--text); border: none; border-radius: var(--radius); box-shadow: var(--shadow-sm); text-align: left; font-size: 1rem; }
-  .card-name { font-weight: 700; }
-  .card-meta { font-size: 0.85rem; color: var(--text-secondary); }
-  .fab { position: fixed; bottom: calc(1.5rem + var(--safe-b)); right: 1.5rem; width: 56px; height: 56px; border-radius: 50%; background: var(--accent); color: white; font-size: 1.8rem; border: none; box-shadow: var(--shadow-lg); display: grid; place-items: center; z-index: 10; }
+  .session-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 0.9rem; }
+  .session-card { position: relative; display: flex; flex-direction: column; gap: 0.45rem; width: 100%; min-height: 112px; padding: 1.2rem 3.25rem 1.2rem 1.2rem; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); text-align: left; font-size: 1rem; overflow: hidden; }
+  .session-card::after { content: '→'; position: absolute; right: 1.2rem; top: 50%; translate: 0 -50%; color: var(--link); font-size: 1.2rem; }
+  .session-card:not(:disabled):hover { border-color: color-mix(in srgb, var(--link) 45%, var(--border)); box-shadow: var(--shadow); transform: translateY(-2px); }
+  .session-card::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--success); }
+  .card-name { font-weight: 780; letter-spacing: -0.015em; }
+  .card-meta { font-size: 0.875rem; color: var(--text-secondary); line-height: 1.45; }
+  .fab { display: none; position: fixed; bottom: calc(1.25rem + var(--safe-b)); right: 1.25rem; width: 58px; height: 58px; border-radius: 18px; background: var(--accent); color: white; font-size: 1.8rem; border: none; box-shadow: var(--shadow-lg); place-items: center; z-index: 10; }
   label { font-size: 0.9rem; font-weight: 600; }
   .location-input { display: flex; align-items: center; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); overflow: hidden; }
   .location-input span { padding: 0.65rem 0 0.65rem 0.75rem; color: var(--text-secondary); white-space: nowrap; }
@@ -200,17 +225,22 @@
   .creation-note { margin: 0; color: var(--text-secondary); font-size: 0.9rem; }
   .modal-actions { display: flex; gap: 0.75rem; justify-content: flex-end; }
   .btn-primary, .btn-secondary { padding: 0.6rem 1.2rem; border-radius: var(--radius-sm); border: none; font-size: 0.95rem; font-weight: 600; }
-  .btn-secondary { background: var(--surface-alt); color: var(--text); }
+  .btn-secondary { background: var(--surface-alt); color: var(--text); border: 1px solid var(--border); }
   .btn-primary { background: var(--primary); color: white; }
+  .btn-primary:hover { background: var(--primary-hover); }
   .btn-primary:disabled, .btn-secondary:disabled { opacity: 0.5; }
   .error-inline { color: var(--danger); background: var(--danger-bg); padding: 0.6rem; border-radius: var(--radius-sm); margin: 0; }
 
   @media (max-width: 720px) {
-    header { flex-wrap: wrap; }
-    .menu-btn { display: block; }
-    .header-actions { display: none; width: 100%; padding-top: 0.75rem; grid-template-columns: 1fr 1fr; }
+    header { flex-wrap: wrap; position: sticky; padding-inline: 1rem; }
+    .menu-btn { display: none; }
+    .header-actions { display: none; width: 100%; padding: 0.75rem 0 0.25rem; grid-template-columns: 1fr 1fr; }
     .header-actions.open { display: grid; }
+    .header-actions .primary-nav { display: none; }
     .theme-btn { grid-column: span 1; }
+    .new-session-button { display: none; }
+    .fab { display: grid; bottom: calc(5.35rem + var(--safe-b)); }
+    main { padding-bottom: calc(10rem + var(--safe-b)); }
   }
 
   @media (max-width: 380px) {

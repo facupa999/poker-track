@@ -151,8 +151,8 @@
 </form>
 
 <style>
-  .cashout-form { display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem; background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
-  h3 { margin: 0; font-size: 1rem; }
+  .cashout-form { display: flex; flex-direction: column; gap: 0.8rem; padding: 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
+  h3 { margin: 0; font-size: 1.04rem; letter-spacing: -0.015em; }
   .hint { margin: 0; font-size: 0.85rem; color: var(--text-secondary); }
   .balance { display: flex; justify-content: space-between; gap: 1rem; padding: 0.65rem; border-radius: var(--radius-sm); background: var(--warning-bg); color: var(--warning-text); }
   .balance.balanced { background: var(--success-bg); color: var(--success); }
@@ -167,7 +167,8 @@
   .field { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
   .field label { font-size: 0.95rem; font-weight: 600; }
   .field input { width: 130px; padding: 0.55rem; border: 1px solid var(--border); border-radius: var(--radius-sm); text-align: right; }
-  button { padding: 0.65rem; background: var(--accent); color: white; border: none; border-radius: var(--radius-sm); font-weight: 600; font-size: 0.95rem; }
+  button { min-height: 46px; padding: 0.65rem; background: var(--accent); color: white; border: none; border-radius: var(--radius-sm); font-weight: 700; font-size: 0.95rem; }
+  button:hover { background: var(--accent-hover); }
   button:disabled { opacity: 0.55; }
   .error { margin: 0; font-size: 0.85rem; color: var(--danger); text-align: center; padding: 0.5rem; background: var(--danger-bg); border-radius: var(--radius-sm); }
 </style>

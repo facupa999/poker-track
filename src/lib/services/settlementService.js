@@ -5,8 +5,8 @@ import { calculateSettlement } from '../utils/settlement.js'
 
 const col = collection(db, 'settlements')
 
-export function calculateTransfers(players, buyins, cashouts) {
-  return calculateSettlement(players, buyins, cashouts)
+export function calculateTransfers(players, buyins, cashouts, earlyExits = [], advancePayments = []) {
+  return calculateSettlement(players, buyins, cashouts, earlyExits, advancePayments)
 }
 
 export async function finalizeSession(sessionId) {
