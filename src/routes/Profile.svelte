@@ -55,7 +55,7 @@
         const profile = await getPrivateProfile(auth.currentUser.uid)
         if (cancelled) return
         displayName = profile?.displayName || auth.currentUser?.displayName || ''
-        if (profile?.hasPhoto || profile?.photoURL || auth.currentUser?.photoURL) {
+        if (profile?.hasPhoto || profile?.photoURL) {
           try {
             const blob = await getBlob(avatarRef())
             if (cancelled) return

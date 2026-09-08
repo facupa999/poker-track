@@ -1,4 +1,6 @@
 const friendlyCodes = {
+  'storage/unauthorized': 'No se pudo acceder a tu foto de perfil. Volvé a iniciar sesión e intentá nuevamente.',
+  'storage/unauthenticated': 'Iniciá sesión nuevamente para acceder a tu foto de perfil.',
   'auth/email-already-in-use': 'Ya existe una cuenta con ese email.',
   'auth/invalid-credential': 'El email o la contraseña no son correctos.',
   'auth/invalid-email': 'Ingresá un email válido.',
