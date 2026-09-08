@@ -1,0 +1,22 @@
+const friendlyCodes = {
+  'auth/email-already-in-use': 'Ya existe una cuenta con ese email.',
+  'auth/invalid-credential': 'El email o la contraseña no son correctos.',
+  'auth/invalid-email': 'Ingresá un email válido.',
+  'auth/popup-closed-by-user': 'Se cerró la ventana de Google antes de completar el ingreso.',
+  'auth/too-many-requests': 'Hubo demasiados intentos. Esperá unos minutos y probá nuevamente.',
+  'auth/weak-password': 'La contraseña no cumple los requisitos de seguridad.',
+  'auth/network-request-failed': 'No hay conexión. Revisá tu red e intentá nuevamente.',
+  'permission-denied': 'No tenés permiso para realizar esta acción.',
+}
+
+export function userFacingError(cause, fallback = 'No se pudo completar la acción') {
+  const code = typeof cause?.code === 'string' ? cause.code : ''
+  const normalizedCode = code.replace(/^firestore\//, '')
+  if (friendlyCodes[code]) return friendlyCodes[code]
+  if (friendlyCodes[normalizedCode]) return friendlyCodes[normalizedCode]
+
+  const message = typeof cause?.message === 'string' ? cause.message.trim() : ''
+  if (code.startsWith('functions/') && message) return message
+  if (message && !/^Firebase(?:Error)?:/i.test(message)) return message
+  return fallback
+}

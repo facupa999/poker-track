@@ -1,0 +1,101 @@
+import { createRequire } from 'node:module'
+import { randomUUID } from 'node:crypto'
+import { beforeAll, describe, expect, it } from 'vitest'
+
+const requireFunctions = createRequire(new URL('../functions/package.json', import.meta.url))
+let handlers
+let db
+beforeAll(async () => {
+  if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('Estas pruebas requieren Firestore Emulator')
+  process.env.GCLOUD_PROJECT = 'poker-track-activity-test'
+  handlers = await import('../functions/index.js')
+  db = requireFunctions('firebase-admin/firestore').getFirestore()
+})
+
+const call = (name, userId, data) => handlers[name].run({ auth: { uid: userId }, app: { appId: 'test' }, data })
+async function fixture(status = 'active') {
+  const id = randomUUID()
+  const admin = `admin-${id}`
+  const player = `player-${id}`
+  const other = `other-${id}`
+  const sessionRef = db.collection('sessions').doc(id)
+  await sessionRef.set({
+    name: 'Prueba', status, stage: 'active', adminId: admin, createdBy: admin,
+    playerIds: [admin, player, other], playerKeys: [admin, player, other], totalPot: 0,
+    players: [{ userId: admin, displayName: 'Admin' }, { userId: player, displayName: 'Jugador' }, { userId: other, displayName: 'Otro' }],
+  })
+  return { id, admin, player, other, sessionRef }
+}
+const events = async (fixture) => (await fixture.sessionRef.collection('activity').get()).docs.map((doc) => doc.data())
+
+describe('operaciones con cronología atómica', () => {
+  it('guarda autor, fecha y motivo de compras; los intentos fallidos no agregan eventos', async () => {
+    const f = await fixture()
+    const { buyinId } = await call('createBuyin', f.player, { sessionId: f.id, amount: 4000 })
+    await call('resolveBuyin', f.admin, { buyinId, decision: 'confirmed' })
+    await expect(call('cancelBuyin', f.other, { buyinId, reason: 'No autorizado' })).rejects.toMatchObject({ code: 'permission-denied' })
+    await call('cancelBuyin', f.admin, { buyinId, reason: 'Compra duplicada' })
+    const log = await events(f)
+    expect(log).toHaveLength(3)
+    expect(log.find((event) => event.type === 'buyin_created')).toMatchObject({ actorId: f.player, actorName: 'Jugador', entityId: buyinId })
+    expect(log.find((event) => event.type === 'buyin_cancelled')).toMatchObject({ actorId: f.admin, details: { reason: 'Compra duplicada', amount: 4000 } })
+    expect(log.every((event) => typeof event.occurredAt?.toMillis() === 'number')).toBe(true)
+  })
+
+  it('conserva cada marca y reversión de pago; reintentos idénticos no duplican el registro', async () => {
+    const f = await fixture('closed')
+    const ref = db.collection('settlements').doc()
+    await ref.set({ sessionId: f.id, fromPlayerId: f.player, toPlayerId: f.admin, amount: 4000, status: 'pending' })
+    const data = { settlementId: ref.id, status: 'paid' }
+    await expect(call('setSettlementStatus', f.other, data)).rejects.toMatchObject({ code: 'permission-denied' })
+    await Promise.all([call('setSettlementStatus', f.player, data), call('setSettlementStatus', f.player, data)])
+    expect(await events(f)).toHaveLength(1)
+    await call('setSettlementStatus', f.admin, { ...data, status: 'pending' })
+    await call('setSettlementStatus', f.player, data)
+    expect((await events(f)).map((event) => event.type).sort()).toEqual(['settlement_paid', 'settlement_paid', 'settlement_reopened'])
+    expect((await ref.get()).data()).toMatchObject({ status: 'paid', updatedBy: f.player })
+  })
+
+  it('respeta el admin transferido y rechaza pagos de partidas sin cerrar', async () => {
+    const f = await fixture()
+    const ref = db.collection('settlements').doc()
+    await ref.set({ sessionId: f.id, fromPlayerId: f.player, toPlayerId: f.other, amount: 4000, status: 'pending' })
+    await expect(call('setSettlementStatus', f.admin, { settlementId: ref.id, status: 'paid' })).rejects.toMatchObject({ code: 'permission-denied' })
+    await f.sessionRef.update({ adminId: f.player, status: 'closed' })
+    await expect(call('setSettlementStatus', f.admin, { settlementId: ref.id, status: 'paid' })).rejects.toMatchObject({ code: 'permission-denied' })
+    await call('setSettlementStatus', f.player, { settlementId: ref.id, status: 'paid' })
+    expect(await events(f)).toHaveLength(1)
+  })
+
+  it('registra salida, corrección, pago anticipado y reactivación sin perder versiones', async () => {
+    const f = await fixture()
+    for (const playerId of [f.admin, f.player, f.other]) await call('createBuyin', f.admin, { sessionId: f.id, playerId, amount: 4000 })
+    const { exitId } = await call('requestEarlyExit', f.player, { sessionId: f.id, cashoutAmount: 1000 })
+    await call('resolveEarlyExit', f.admin, { exitId, decision: 'confirmed' })
+    const corrected = await call('correctEarlyExit', f.admin, { exitId, cashoutAmount: 2000, reason: '  Recuento de fichas  ' })
+    const payment = await call('recordAdvancePayment', f.player, { exitId: corrected.exitId, toPlayerId: f.admin })
+    await call('resolveAdvancePayment', f.admin, { paymentId: payment.paymentId, decision: 'confirmed' })
+    const moved = await call('correctAdvancePayment', f.admin, { paymentId: payment.paymentId, toPlayerId: f.other })
+    await call('resolveAdvancePayment', f.other, { paymentId: moved.paymentId, decision: 'confirmed' })
+    await call('reactivatePlayer', f.admin, { sessionId: f.id, playerId: f.player })
+    const log = await events(f)
+    expect(log).toHaveLength(11)
+    expect(log.find((event) => event.type === 'exit_corrected').details).toMatchObject({ previousAmount: 1000, amount: 2000, reason: 'Recuento de fichas' })
+    expect(log.find((event) => event.type === 'advance_corrected').details).toMatchObject({ fromName: 'Admin', toName: 'Otro' })
+  })
+
+  it('registra los montos de cada revisión y conserva los intentos de cierre cancelados', async () => {
+    const f = await fixture()
+    await call('createBuyin', f.admin, { sessionId: f.id, playerId: f.admin, amount: 4000 })
+    await call('setSessionStage', f.admin, { sessionId: f.id, stage: 'cashout' })
+    await call('replaceCashouts', f.admin, { sessionId: f.id, amounts: { [f.admin]: 2000, [f.player]: 2000, [f.other]: 0 } })
+    await call('setSessionStage', f.admin, { sessionId: f.id, stage: 'active' })
+    await call('setSessionStage', f.admin, { sessionId: f.id, stage: 'cashout' })
+    await call('replaceCashouts', f.admin, { sessionId: f.id, amounts: { [f.admin]: 1000, [f.player]: 3000, [f.other]: 0 } })
+    await call('finalizeSession', f.admin, { sessionId: f.id })
+    const log = await events(f)
+    expect(log.filter((event) => event.type === 'cashouts_saved')).toHaveLength(2)
+    expect(log.find((event) => event.type === 'closing_cancelled').details.discardedCashouts).toBe(3)
+    expect(log.find((event) => event.type === 'session_closed')).toMatchObject({ actorId: f.admin, details: { amount: 4000 } })
+  })
+})

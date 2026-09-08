@@ -81,6 +81,14 @@ export function isActiveSessionStatus(status) {
   return status === 'active'
 }
 
+export function sessionStage(session) {
+  return session?.stage || 'active'
+}
+
+export function isSessionOpenForPlay(session) {
+  return isActiveSessionStatus(session?.status) && sessionStage(session) === 'active'
+}
+
 export function normalizeCashoutAmounts(players, amounts) {
   if (!amounts || typeof amounts !== 'object' || Array.isArray(amounts)) return null
 

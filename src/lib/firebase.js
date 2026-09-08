@@ -1,6 +1,12 @@
 import { initializeApp } from 'firebase/app'
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check'
-import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore'
+import {
+  connectFirestoreEmulator,
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from 'firebase/firestore'
 import { getAuth, connectAuthEmulator } from 'firebase/auth'
 import { getMessaging, isSupported as isMessagingSupported } from 'firebase/messaging'
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions'
@@ -25,7 +31,16 @@ if (appCheckSiteKey) {
   })
 }
 
-export const db = getFirestore(app)
+let firestore
+try {
+  firestore = initializeFirestore(app, {
+    localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+  })
+} catch (error) {
+  console.info('Persistent Firestore cache is not available', error)
+  firestore = getFirestore(app)
+}
+export const db = firestore
 export const auth = getAuth(app)
 export const functions = getFunctions(app)
 export const storage = getStorage(app)

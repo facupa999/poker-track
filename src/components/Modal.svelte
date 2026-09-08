@@ -7,8 +7,13 @@
 
   onMount(() => {
     const previousFocus = document.activeElement
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     queueMicrotask(() => dialog?.focus())
-    return () => previousFocus?.focus?.()
+    return () => {
+      document.body.style.overflow = previousOverflow
+      previousFocus?.focus?.()
+    }
   })
 
   function handleKeydown(event) {

@@ -2,7 +2,8 @@
   import { push } from 'svelte-spa-router'
   import { logout, auth } from '../lib/auth.js'
   import { listenActiveSessions, createSession } from '../lib/services/sessionService.js'
-  import { enableNotifications } from '../lib/notifications.js'
+  import { enableNotifications, notificationsAreReady } from '../lib/notifications.js'
+  import { userFacingError } from '../lib/utils/errors.js'
   import PlayerSelector from '../components/PlayerSelector.svelte'
   import Modal from '../components/Modal.svelte'
   import MobileNav from '../components/MobileNav.svelte'
@@ -21,7 +22,7 @@
   let createError = $state('')
   let showMenu = $state(false)
   let enablingNotifications = $state(false)
-  let notificationsReady = $state('Notification' in window && Notification.permission === 'granted')
+  let notificationsReady = $state(notificationsAreReady(auth.currentUser?.uid))
 
   let excludedPlayers = $derived(auth.currentUser ? [{ userId: auth.currentUser.uid }] : [])
 
@@ -33,8 +34,16 @@
       loading = false
     }, (cause) => {
       loading = false
-      loadError = cause.message || 'No se pudieron cargar las partidas activas'
+      loadError = userFacingError(cause, 'No se pudieron cargar las partidas activas')
     })
+  })
+
+  $effect(() => {
+    const handler = (event) => {
+      if (event.detail?.userId === auth.currentUser?.uid) notificationsReady = event.detail.ready
+    }
+    window.addEventListener('pokertrack:notification-state', handler)
+    return () => window.removeEventListener('pokertrack:notification-state', handler)
   })
 
   function navigate(path) {
@@ -63,7 +72,7 @@
       selectedPlayers = []
       push(`/session/${id}`)
     } catch (cause) {
-      createError = cause.message || 'No se pudo crear la partida'
+      createError = userFacingError(cause, 'No se pudo crear la partida')
     } finally {
       creating = false
     }
@@ -79,7 +88,7 @@
       actionMessage = 'Notificaciones activadas en este dispositivo.'
     } catch (cause) {
       actionFailed = true
-      actionMessage = cause.message || 'No se pudieron activar las notificaciones'
+      actionMessage = userFacingError(cause, 'No se pudieron activar las notificaciones')
     } finally {
       enablingNotifications = false
       showMenu = false
@@ -106,9 +115,9 @@
       <button
         class="btn-outline"
         onclick={handleNotifications}
-        disabled={enablingNotifications || notificationsReady}
+        disabled={enablingNotifications}
         title="Recibir invitaciones y avisos de compras en este dispositivo"
-      >{enablingNotifications ? 'Activando...' : notificationsReady ? 'Avisos activados' : 'Activar avisos de partidas'}</button>
+      >{enablingNotifications ? 'Activando...' : notificationsReady ? 'Revalidar avisos' : 'Activar avisos de partidas'}</button>
       <button
         class="btn-outline theme-btn"
         onclick={() => { toggleTheme(); dark = getTheme() === 'dark' }}
@@ -150,6 +159,7 @@
         {#each sessions as session}
           <button class="session-card" onclick={() => push(`/session/${session.id}`)}>
             <span class="card-name">{session.name || 'Fecha no disponible'}</span>
+            {#if session.stage && session.stage !== 'active'}<span class="closing-badge">Cierre en curso</span>{/if}
             <span class="card-meta">
               {#if session.location}<strong>{session.location}</strong> · {/if}
               {session.players.length} jugadores · Admin: {session.adminDisplayName || 'Jugador'}
@@ -216,6 +226,7 @@
   .session-card:not(:disabled):hover { border-color: color-mix(in srgb, var(--link) 45%, var(--border)); box-shadow: var(--shadow); transform: translateY(-2px); }
   .session-card::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--success); }
   .card-name { font-weight: 780; letter-spacing: -0.015em; }
+  .closing-badge { width: fit-content; padding: 0.2rem 0.45rem; color: var(--warning-text); background: var(--warning-bg); border-radius: 999px; font-size: 0.72rem; font-weight: 750; }
   .card-meta { font-size: 0.875rem; color: var(--text-secondary); line-height: 1.45; }
   .fab { display: none; position: fixed; bottom: calc(1.25rem + var(--safe-b)); right: 1.25rem; width: 58px; height: 58px; border-radius: 18px; background: var(--accent); color: white; font-size: 1.8rem; border: none; box-shadow: var(--shadow-lg); place-items: center; z-index: 10; }
   label { font-size: 0.9rem; font-weight: 600; }

@@ -1,74 +1,33 @@
-import { getDocs, collection, query, where } from 'firebase/firestore'
+import { getDocs, onSnapshot, collection, query, where } from 'firebase/firestore'
 import { db } from '../firebase.js'
+import { buildPlayerResults, summarizePlayerResults } from '../utils/playerStats.js'
 
-const sessionsCol = collection(db, 'sessions')
-const buyinsCol = collection(db, 'buyins')
-const cashoutsCol = collection(db, 'cashouts')
-const earlyExitsCol = collection(db, 'earlyExits')
+function statsQueries(userId) {
+  return [
+    query(collection(db, 'sessions'), where('playerIds', 'array-contains', userId), where('status', '==', 'closed')),
+    ...['buyins', 'cashouts', 'earlyExits'].map((name) => query(collection(db, name), where('playerId', '==', userId))),
+  ]
+}
+
+const documents = (snapshot) => snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
 
 export async function getPlayerStats(userId) {
-  const q = query(
-    sessionsCol,
-    where('playerIds', 'array-contains', userId),
-    where('status', '==', 'closed'),
-  )
-  const snap = await getDocs(q)
-  const sessions = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+  const snapshots = await Promise.all(statsQueries(userId).map((q) => getDocs(q)))
+  return summarizePlayerResults(buildPlayerResults(userId, ...snapshots.map(documents)))
+}
 
-  const results = []
-  let totalBuyins = 0
-  let totalCashouts = 0
-  let profitableSessions = 0
-
-  for (const s of sessions) {
-    const [buyins, cashouts, earlyExits] = await Promise.all([
-      getDocs(query(buyinsCol, where('sessionId', '==', s.id))),
-      getDocs(query(cashoutsCol, where('sessionId', '==', s.id))),
-      getDocs(query(earlyExitsCol, where('sessionId', '==', s.id))),
-    ])
-
-    const buyinList = buyins.docs.map((d) => ({ id: d.id, ...d.data() }))
-    const cashoutList = cashouts.docs.map((d) => ({ id: d.id, ...d.data() }))
-    const earlyExitList = earlyExits.docs.map((d) => ({ id: d.id, ...d.data() }))
-
-    const playerBuyins = buyinList
-      .filter((b) => b.playerId === userId && b.status === 'confirmed')
-      .reduce((s, b) => s + b.amount, 0)
-
-    const playerCashouts = cashoutList
-      .filter((c) => c.playerId === userId)
-      .reduce((s, c) => s + c.amount, 0)
-      + earlyExitList
-        .filter((exit) => exit.playerId === userId && exit.status === 'confirmed')
-        .reduce((sum, exit) => sum + exit.cashoutAmount, 0)
-
-    const net = playerCashouts - playerBuyins
-
-    if (net > 0) profitableSessions++
-
-    totalBuyins += playerBuyins
-    totalCashouts += playerCashouts
-
-    results.push({
-      sessionId: s.id,
-      sessionName: s.name || 'Partida sin nombre',
-      sessionLocation: s.location || '',
-      closedAt: s.closedAt,
-      players: s.players.length,
-      buyins: playerBuyins,
-      cashouts: playerCashouts,
-      net,
-    })
-  }
-
-  const totalNet = totalCashouts - totalBuyins
-
-  return {
-    sessions: results,
-    totalBuyins,
-    totalCashouts,
-    totalNet,
-    sessionsPlayed: sessions.length,
-    profitableSessions,
-  }
+// Apply filters and pagination only after loading all personal results.
+export function listenPlayerStats(userId, callback, onError) {
+  const data = new Array(4)
+  const ready = new Set()
+  let failed = false
+  const unsubscribe = statsQueries(userId).map((q, index) => onSnapshot(q, (snapshot) => {
+    data[index] = documents(snapshot)
+    ready.add(index)
+    if (ready.size === 4 && !failed) callback(summarizePlayerResults(buildPlayerResults(userId, ...data)))
+  }, (error) => {
+    failed = true
+    onError?.(error)
+  }))
+  return () => unsubscribe.forEach((stop) => stop())
 }

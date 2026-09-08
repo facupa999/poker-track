@@ -19,6 +19,7 @@ import {
   isCurrentExit,
   isValidAmount,
   isActiveSessionStatus,
+  sessionStage,
   normalizeCashoutAmounts,
   normalizeHostName,
   playerState,
@@ -34,6 +35,7 @@ import {
   stableDocumentId,
 } from './security.js'
 import { calculateTransfers } from './settlement.js'
+import { recordActivity, activityPlayer, canUpdateSettlement } from './activity.js'
 
 initializeApp()
 
@@ -82,6 +84,13 @@ function assertCurrentAdmin(session, userId, message = 'Solo el admin puede real
   if (currentAdminId(session) !== userId) throw new HttpsError('permission-denied', message)
 }
 
+function assertSessionOpenForPlay(session) {
+  if (!isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
+  if (sessionStage(session) !== 'active') {
+    throw new HttpsError('failed-precondition', 'La partida está en proceso de cierre')
+  }
+}
+
 function activeExitCashoutTotal(exits, ignoredExitId = '') {
   return exits.reduce((total, exit) => total + (
     isCurrentExit(exit) && exit.id !== ignoredExitId ? exit.cashoutAmount : 0
@@ -90,6 +99,14 @@ function activeExitCashoutTotal(exits, ignoredExitId = '') {
 
 function exitOutcome(result) {
   return result > 0 ? 'won' : result < 0 ? 'lost' : 'even'
+}
+
+function correctionReason(value) {
+  if (value == null) return ''
+  if (typeof value !== 'string' || value.trim().length > MAX_CANCEL_REASON_LENGTH) {
+    throw new HttpsError('invalid-argument', 'El motivo de la corrección no es válido')
+  }
+  return value.trim()
 }
 
 async function protectCallable(request, action) {
@@ -243,6 +260,7 @@ export const createSession = onCall(CALLABLE_OPTIONS, async (request) => {
     createdAt: FieldValue.serverTimestamp(),
     closedAt: null,
     status: 'active',
+    stage: 'active',
     createdBy: request.auth.uid,
     adminId: request.auth.uid,
     adminDisplayName: players.find((player) => player.userId === request.auth.uid).displayName,
@@ -251,8 +269,10 @@ export const createSession = onCall(CALLABLE_OPTIONS, async (request) => {
     playerKeys,
     totalPot: INITIAL_BUYIN_AMOUNT * seatedPlayers.length,
   })
+  recordActivity(batch, sessionRef, { players: seatedPlayers }, request.auth.uid, 'session_created', { players: seatedPlayers.length })
   for (const player of seatedPlayers) {
-    batch.set(db.collection('buyins').doc(), {
+    const initialBuyinRef = db.collection('buyins').doc()
+    batch.set(initialBuyinRef, {
       sessionId: sessionRef.id,
       playerId: playerKey(player),
       playerDisplayName: player.displayName,
@@ -264,6 +284,9 @@ export const createSession = onCall(CALLABLE_OPTIONS, async (request) => {
       cancelReason: null,
       isInitial: true,
     })
+    recordActivity(batch, sessionRef, { players: seatedPlayers }, request.auth.uid, 'buyin_created', {
+      ...activityPlayer({ players: seatedPlayers }, playerKey(player)), amount: INITIAL_BUYIN_AMOUNT, status: 'confirmed', initial: true,
+    }, initialBuyinRef.id)
   }
   await batch.commit()
   return { sessionId: sessionRef.id }
@@ -292,7 +315,7 @@ export const addPlayersToSession = onCall(CALLABLE_OPTIONS, async (request) => {
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
     assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede agregar jugadores')
-    if (!isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
+    assertSessionOpenForPlay(session)
 
     const existingKeys = new Set((session.players || []).map(playerKey))
     const playersToAdd = incomingPlayers.filter((player) => !existingKeys.has(playerKey(player)))
@@ -306,6 +329,7 @@ export const addPlayersToSession = onCall(CALLABLE_OPTIONS, async (request) => {
       playerIds: players.filter((player) => player.userId).map((player) => player.userId),
       playerKeys: players.map(playerKey),
     })
+    for (const player of playersToAdd) recordActivity(transaction, sessionRef, session, request.auth.uid, 'player_added', activityPlayer({ players }, playerKey(player)), playerKey(player))
     return {
       added: playersToAdd.map((player) => ({
         playerId: playerKey(player),
@@ -328,7 +352,7 @@ export const createBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
     const sessionSnap = await transaction.get(sessionRef)
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    if (!isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
+    assertSessionOpenForPlay(session)
 
     const requestedPlayerId = request.data?.playerId || request.auth.uid
     const player = (session.players || []).find((item) => playerKey(item) === requestedPlayerId)
@@ -386,6 +410,7 @@ export const createBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
         resolvedAt: null,
       })
     }
+    recordActivity(transaction, sessionRef, session, request.auth.uid, 'buyin_created', { ...activityPlayer(session, playerKey(player)), amount, status }, buyinRef.id)
     return { buyinId: buyinRef.id, status }
   })
 })
@@ -408,7 +433,7 @@ export const resolveBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
     assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede resolver compras')
-    if (session.status !== 'active' || buyin.status !== 'pending') {
+    if (!isActiveSessionStatus(session.status) || sessionStage(session) !== 'active' || buyin.status !== 'pending') {
       throw new HttpsError('failed-precondition', 'La compra ya no está pendiente')
     }
     const requestRef = db.collection('buyinRequests').doc(buyinRequestId(buyin.sessionId, buyin.playerId))
@@ -416,10 +441,13 @@ export const resolveBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
     transaction.update(buyinRef, {
       status: decision,
       confirmedAt: decision === 'confirmed' ? FieldValue.serverTimestamp() : null,
+      resolvedAt: FieldValue.serverTimestamp(),
+      resolvedBy: request.auth.uid,
     })
     if (requestSnap.exists && requestSnap.data().buyinId === buyinId) {
       transaction.update(requestRef, { active: false, resolvedAt: FieldValue.serverTimestamp() })
     }
+    recordActivity(transaction, sessionRef, session, request.auth.uid, `buyin_${decision}`, { ...activityPlayer(session, buyin.playerId), amount: buyin.amount }, buyinId)
     return { status: decision }
   })
 })
@@ -446,7 +474,7 @@ export const cancelBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
     assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede cancelar compras')
-    if (session.status !== 'active' || buyin.status !== 'confirmed') {
+    if (!isActiveSessionStatus(session.status) || sessionStage(session) !== 'active' || buyin.status !== 'confirmed') {
       throw new HttpsError('failed-precondition', 'La compra ya no se puede cancelar')
     }
     const player = sessionPlayer(session, buyin.playerId)
@@ -460,7 +488,8 @@ export const cancelBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
     if (includedInExit) {
       throw new HttpsError('failed-precondition', 'No se puede cancelar una compra incluida en una salida')
     }
-    transaction.update(buyinRef, { status: 'cancelled', cancelReason: reason })
+    transaction.update(buyinRef, { status: 'cancelled', cancelReason: reason, cancelledAt: FieldValue.serverTimestamp(), cancelledBy: request.auth.uid })
+    recordActivity(transaction, sessionRef, session, request.auth.uid, 'buyin_cancelled', { ...activityPlayer(session, buyin.playerId), amount: buyin.amount, reason }, buyinId)
     return { status: 'cancelled' }
   })
 })
@@ -478,7 +507,7 @@ export const transferSessionAdmin = onCall(CALLABLE_OPTIONS, async (request) => 
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
     assertCurrentAdmin(session, request.auth.uid, 'Solo el admin actual puede transferir el rol')
-    if (!isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
+    assertSessionOpenForPlay(session)
     if (newAdminId === currentAdminId(session)) throw new HttpsError('already-exists', 'Ese jugador ya es admin')
     const player = sessionPlayer(session, newAdminId)
     if (!player?.userId || playerState(player) !== 'active') {
@@ -490,6 +519,7 @@ export const transferSessionAdmin = onCall(CALLABLE_OPTIONS, async (request) => 
       adminChangedAt: FieldValue.serverTimestamp(),
       adminChangedBy: request.auth.uid,
     })
+    recordActivity(transaction, sessionRef, session, request.auth.uid, 'admin_changed', activityPlayer(session, newAdminId))
     return { adminId: newAdminId, adminDisplayName: player.displayName, sessionName: session.name }
   })
   try {
@@ -523,7 +553,7 @@ export const requestEarlyExit = onCall(CALLABLE_OPTIONS, async (request) => {
     ])
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    if (!isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
+    assertSessionOpenForPlay(session)
     const player = sessionPlayer(session, requestedPlayerId)
     if (!player || playerState(player) !== 'active') throw new HttpsError('failed-precondition', 'El jugador no está activo')
     const isAdmin = currentAdminId(session) === request.auth.uid
@@ -572,6 +602,7 @@ export const requestEarlyExit = onCall(CALLABLE_OPTIONS, async (request) => {
         pendingExitId: exitRef.id,
       }),
     })
+    recordActivity(transaction, sessionRef, session, request.auth.uid, 'exit_created', { ...activityPlayer(session, requestedPlayerId), amount: cashoutAmount, result }, exitRef.id)
     return { exitId: exitRef.id, result, outcome: exitOutcome(result) }
   })
 })
@@ -601,7 +632,7 @@ export const resolveEarlyExit = onCall(CALLABLE_OPTIONS, async (request) => {
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
     assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede confirmar una salida')
-    if (!isActiveSessionStatus(session.status) || exit.status !== 'pending') {
+    if (!isActiveSessionStatus(session.status) || sessionStage(session) !== 'active' || exit.status !== 'pending') {
       throw new HttpsError('failed-precondition', 'La salida ya no está pendiente')
     }
     const player = sessionPlayer(session, exit.playerId)
@@ -641,12 +672,14 @@ export const resolveEarlyExit = onCall(CALLABLE_OPTIONS, async (request) => {
         }),
       })
     }
+    recordActivity(transaction, sessionRef, session, request.auth.uid, `exit_${decision}`, { ...activityPlayer(session, exit.playerId), amount: exit.cashoutAmount }, exitId)
     return { status: decision }
   })
 })
 
 export const correctEarlyExit = onCall(CALLABLE_OPTIONS, async (request) => {
   await protectCallable(request, 'correctEarlyExit')
+  const reason = correctionReason(request.data?.reason)
   const exitId = request.data?.exitId
   const cashoutAmount = request.data?.cashoutAmount
   if (!isValidDocumentId(exitId) || !isValidAmount(cashoutAmount, { allowZero: true })) {
@@ -671,7 +704,7 @@ export const correctEarlyExit = onCall(CALLABLE_OPTIONS, async (request) => {
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
     assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede corregir una salida')
-    if (!isActiveSessionStatus(session.status) || oldExit.status !== 'confirmed') {
+    if (!isActiveSessionStatus(session.status) || sessionStage(session) !== 'active' || oldExit.status !== 'confirmed') {
       throw new HttpsError('failed-precondition', 'La salida ya no se puede corregir')
     }
     const exits = exitsSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
@@ -708,6 +741,7 @@ export const correctEarlyExit = onCall(CALLABLE_OPTIONS, async (request) => {
       })
     }
     for (const cashout of cashoutsSnap.docs) transaction.delete(cashout.ref)
+    recordActivity(transaction, sessionRef, session, request.auth.uid, 'exit_corrected', { ...activityPlayer(session, oldExit.playerId), previousAmount: oldExit.cashoutAmount, amount: cashoutAmount, reason }, newRef.id)
     return { exitId: newRef.id, result, outcome: exitOutcome(result) }
   })
 })
@@ -733,7 +767,7 @@ export const recordAdvancePayment = onCall(CALLABLE_OPTIONS, async (request) => 
     ])
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    if (!isActiveSessionStatus(session.status) || exit.status !== 'confirmed' || exit.result >= 0) {
+    if (!isActiveSessionStatus(session.status) || sessionStage(session) !== 'active' || exit.status !== 'confirmed' || exit.result >= 0) {
       throw new HttpsError('failed-precondition', 'Esta salida no admite un pago anticipado')
     }
     const payer = sessionPlayer(session, exit.playerId)
@@ -768,6 +802,7 @@ export const recordAdvancePayment = onCall(CALLABLE_OPTIONS, async (request) => 
       resolvedAt: null,
       resolvedBy: null,
     })
+    recordActivity(transaction, sessionRef, session, request.auth.uid, 'advance_created', { ...activityPlayer(session, exit.playerId), toName: receiver.displayName, amount }, paymentRef.id)
     return { paymentId: paymentRef.id, amount }
   })
 })
@@ -791,7 +826,7 @@ export const resolveAdvancePayment = onCall(CALLABLE_OPTIONS, async (request) =>
     const receiver = sessionPlayer(session, payment.toPlayerId)
     const mayResolve = currentAdminId(session) === request.auth.uid || receiver?.userId === request.auth.uid
     if (!mayResolve) throw new HttpsError('permission-denied', 'Solo el receptor o el admin pueden resolver el pago')
-    if (!isActiveSessionStatus(session.status) || payment.status !== 'pending') {
+    if (!isActiveSessionStatus(session.status) || sessionStage(session) !== 'active' || payment.status !== 'pending') {
       throw new HttpsError('failed-precondition', 'El pago ya no está pendiente')
     }
     transaction.update(paymentRef, {
@@ -799,12 +834,14 @@ export const resolveAdvancePayment = onCall(CALLABLE_OPTIONS, async (request) =>
       resolvedAt: FieldValue.serverTimestamp(),
       resolvedBy: request.auth.uid,
     })
+    recordActivity(transaction, sessionRef, session, request.auth.uid, `advance_${decision}`, { ...activityPlayer(session, payment.fromPlayerId), toName: payment.toPlayerDisplayName, amount: payment.amount }, paymentId)
     return { status: decision }
   })
 })
 
 export const correctAdvancePayment = onCall(CALLABLE_OPTIONS, async (request) => {
   await protectCallable(request, 'correctAdvancePayment')
+  const reason = correctionReason(request.data?.reason)
   const paymentId = request.data?.paymentId
   const toPlayerId = request.data?.toPlayerId
   if (!isValidDocumentId(paymentId) || typeof toPlayerId !== 'string') {
@@ -821,7 +858,7 @@ export const correctAdvancePayment = onCall(CALLABLE_OPTIONS, async (request) =>
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
     assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede corregir un pago')
-    if (!isActiveSessionStatus(session.status) || !['pending', 'confirmed'].includes(oldPayment.status)) {
+    if (!isActiveSessionStatus(session.status) || sessionStage(session) !== 'active' || !['pending', 'confirmed'].includes(oldPayment.status)) {
       throw new HttpsError('failed-precondition', 'El pago ya no se puede corregir')
     }
     const receiver = sessionPlayer(session, toPlayerId)
@@ -846,6 +883,7 @@ export const correctAdvancePayment = onCall(CALLABLE_OPTIONS, async (request) =>
       supersededAt: null,
       supersededBy: null,
     })
+    recordActivity(transaction, sessionRef, session, request.auth.uid, 'advance_corrected', { ...activityPlayer(session, oldPayment.fromPlayerId), fromName: oldPayment.toPlayerDisplayName, toName: receiver.displayName, amount: oldPayment.amount, reason }, newRef.id)
     return { paymentId: newRef.id }
   })
 })
@@ -865,7 +903,7 @@ export const reactivatePlayer = onCall(CALLABLE_OPTIONS, async (request) => {
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
     assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede reactivar jugadores')
-    if (!isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
+    assertSessionOpenForPlay(session)
     const player = sessionPlayer(session, playerId)
     if (!player || playerState(player) !== 'departed') throw new HttpsError('failed-precondition', 'El jugador no está retirado')
     const latestExitRef = player.latestExitId ? db.collection('earlyExits').doc(player.latestExitId) : null
@@ -884,7 +922,65 @@ export const reactivatePlayer = onCall(CALLABLE_OPTIONS, async (request) => {
       }),
     })
     for (const cashout of cashoutsSnap.docs) transaction.delete(cashout.ref)
+    recordActivity(transaction, sessionRef, session, request.auth.uid, 'player_reactivated', activityPlayer(session, playerId), playerId)
     return { playerId }
+  })
+})
+
+export const setSessionStage = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'setSessionStage')
+  const sessionId = validateSessionId(request.data?.sessionId)
+  const requestedStage = request.data?.stage
+  if (!['active', 'cashout'].includes(requestedStage)) {
+    throw new HttpsError('invalid-argument', 'La etapa de la partida no es válida')
+  }
+
+  const sessionRef = db.collection('sessions').doc(sessionId)
+  const buyinsQuery = db.collection('buyins').where('sessionId', '==', sessionId)
+  const exitsQuery = db.collection('earlyExits').where('sessionId', '==', sessionId)
+  const paymentsQuery = db.collection('advancePayments').where('sessionId', '==', sessionId)
+  const cashoutsQuery = db.collection('cashouts').where('sessionId', '==', sessionId)
+
+  return db.runTransaction(async (transaction) => {
+    const [sessionSnap, buyinsSnap, exitsSnap, paymentsSnap, cashoutsSnap] = await Promise.all([
+      transaction.get(sessionRef),
+      transaction.get(buyinsQuery),
+      transaction.get(exitsQuery),
+      transaction.get(paymentsQuery),
+      transaction.get(cashoutsQuery),
+    ])
+    if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
+    const session = sessionSnap.data()
+    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede cambiar la etapa de cierre')
+    if (!isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
+
+    if (requestedStage === 'cashout') {
+      if (buyinsSnap.docs.some((item) => item.data().status === 'pending')) {
+        throw new HttpsError('failed-precondition', 'Hay compras pendientes de confirmar')
+      }
+      if (exitsSnap.docs.some((item) => item.data().status === 'pending')) {
+        throw new HttpsError('failed-precondition', 'Hay salidas pendientes de confirmar')
+      }
+      if (paymentsSnap.docs.some((item) => item.data().status === 'pending')) {
+        throw new HttpsError('failed-precondition', 'Hay pagos anticipados pendientes de resolver')
+      }
+      transaction.update(sessionRef, {
+        stage: 'cashout',
+        stageChangedAt: FieldValue.serverTimestamp(),
+        stageChangedBy: request.auth.uid,
+      })
+      if (sessionStage(session) !== 'cashout') recordActivity(transaction, sessionRef, session, request.auth.uid, 'closing_started')
+      return { stage: 'cashout' }
+    }
+
+    for (const cashout of cashoutsSnap.docs) transaction.delete(cashout.ref)
+    transaction.update(sessionRef, {
+      stage: 'active',
+      stageChangedAt: FieldValue.serverTimestamp(),
+      stageChangedBy: request.auth.uid,
+    })
+    if (sessionStage(session) !== 'active') recordActivity(transaction, sessionRef, session, request.auth.uid, 'closing_cancelled', { discardedCashouts: cashoutsSnap.size })
+    return { stage: 'active', discardedCashouts: cashoutsSnap.size }
   })
 })
 
@@ -906,6 +1002,9 @@ export const replaceCashouts = onCall(CALLABLE_OPTIONS, async (request) => {
     const session = sessionSnap.data()
     assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede guardar cash-outs')
     if (session.status !== 'active') throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
+    if (sessionStage(session) !== 'cashout') {
+      throw new HttpsError('failed-precondition', 'Iniciá el cierre antes de guardar los cash-outs')
+    }
 
     const activePlayers = (session.players || []).filter((player) => playerState(player) === 'active')
     const normalized = normalizeCashoutAmounts(activePlayers, request.data?.amounts)
@@ -921,14 +1020,11 @@ export const replaceCashouts = onCall(CALLABLE_OPTIONS, async (request) => {
       throw new HttpsError('failed-precondition', 'El total de cash-outs debe coincidir con el pozo confirmado')
     }
 
-    const targetIds = new Set(normalized
-      .filter((cashout) => cashout.amount > 0)
-      .map((cashout) => cashoutDocumentId(sessionId, cashout.playerId)))
+    const targetIds = new Set(normalized.map((cashout) => cashoutDocumentId(sessionId, cashout.playerId)))
     for (const cashout of cashoutsSnap.docs) {
       if (!targetIds.has(cashout.id)) transaction.delete(cashout.ref)
     }
     for (const cashout of normalized) {
-      if (cashout.amount === 0) continue
       const cashoutRef = db.collection('cashouts').doc(cashoutDocumentId(sessionId, cashout.playerId))
       transaction.set(cashoutRef, {
         sessionId,
@@ -938,6 +1034,15 @@ export const replaceCashouts = onCall(CALLABLE_OPTIONS, async (request) => {
         addedBy: request.auth.uid,
       })
     }
+    transaction.update(sessionRef, {
+      stage: 'settlement',
+      stageChangedAt: FieldValue.serverTimestamp(),
+      stageChangedBy: request.auth.uid,
+    })
+    recordActivity(transaction, sessionRef, session, request.auth.uid, 'cashouts_saved', {
+      amount: cashoutTotal,
+      amounts: normalized.map((cashout) => ({ ...activityPlayer(session, cashout.playerId), amount: cashout.amount })),
+    })
     return { total: cashoutTotal, earlyTotal: earlyCashoutTotal }
   })
 })
@@ -1048,6 +1153,9 @@ export const finalizeSession = onCall(CALLABLE_OPTIONS, async (request) => {
     const session = sessionSnap.data()
     assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede cerrar la partida')
     if (!isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
+    if (sessionStage(session) !== 'settlement') {
+      throw new HttpsError('failed-precondition', 'Completá los cash-outs antes de cerrar la partida')
+    }
 
     const buyins = buyinsSnap.docs.map((item) => item.data())
     const cashouts = cashoutsSnap.docs.map((item) => item.data())
@@ -1083,8 +1191,37 @@ export const finalizeSession = onCall(CALLABLE_OPTIONS, async (request) => {
     transaction.update(sessionRef, {
       status: 'closed',
       closedAt: FieldValue.serverTimestamp(),
+      closedBy: request.auth.uid,
       settlementAlgorithmVersion: 2,
     })
+    recordActivity(transaction, sessionRef, session, request.auth.uid, 'session_closed', { amount: confirmedBuyins, transfers: transfers.length })
     return { transfers }
+  })
+})
+
+export const setSettlementStatus = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'setSettlementStatus')
+  const { settlementId, status } = request.data || {}
+  if (!isValidDocumentId(settlementId) || !['paid', 'pending'].includes(status)) {
+    throw new HttpsError('invalid-argument', 'El estado de la transferencia no es válido')
+  }
+  const settlementRef = db.collection('settlements').doc(settlementId)
+  return db.runTransaction(async (transaction) => {
+    const settlementSnap = await transaction.get(settlementRef)
+    if (!settlementSnap.exists) throw new HttpsError('not-found', 'La transferencia no existe')
+    const settlement = settlementSnap.data()
+    const sessionRef = db.collection('sessions').doc(validateSessionId(settlement.sessionId))
+    const sessionSnap = await transaction.get(sessionRef)
+    if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
+    const session = sessionSnap.data()
+    if (!canUpdateSettlement(session, settlement, request.auth.uid)) {
+      throw new HttpsError('permission-denied', 'Solo el admin, el pagador o el receptor pueden actualizar un pago de una partida cerrada')
+    }
+    if (settlement.status === status) return { status }
+    transaction.update(settlementRef, { status, updatedAt: FieldValue.serverTimestamp(), updatedBy: request.auth.uid })
+    recordActivity(transaction, sessionRef, session, request.auth.uid, status === 'paid' ? 'settlement_paid' : 'settlement_reopened', {
+      ...activityPlayer(session, settlement.fromPlayerId), toName: activityPlayer(session, settlement.toPlayerId).playerName, amount: settlement.amount,
+    }, settlementId)
+    return { status }
   })
 })

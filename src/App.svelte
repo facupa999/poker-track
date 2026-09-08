@@ -1,18 +1,20 @@
 <script>
   import Router from 'svelte-spa-router'
+  import { wrap } from 'svelte-spa-router/wrap'
   import { onAuthChange } from './lib/auth.js'
   import PwaInstall from './components/PwaInstall.svelte'
   import { enableNotifications, registerSW, showForegroundNotification } from './lib/notifications.js'
   import { onForegroundMessage } from './lib/messaging.js'
   import { initTheme } from './lib/theme.js'
   import Login from './routes/Login.svelte'
-  import Register from './routes/Register.svelte'
-  import Dashboard from './routes/Dashboard.svelte'
-  import SessionView from './routes/SessionView.svelte'
-  import History from './routes/History.svelte'
-  import Stats from './routes/Stats.svelte'
-  import Profile from './routes/Profile.svelte'
   import NotFound from './routes/NotFound.svelte'
+
+  const Register = wrap({ asyncComponent: () => import('./routes/Register.svelte') })
+  const Dashboard = wrap({ asyncComponent: () => import('./routes/Dashboard.svelte') })
+  const SessionView = wrap({ asyncComponent: () => import('./routes/SessionView.svelte') })
+  const History = wrap({ asyncComponent: () => import('./routes/History.svelte') })
+  const Stats = wrap({ asyncComponent: () => import('./routes/Stats.svelte') })
+  const Profile = wrap({ asyncComponent: () => import('./routes/Profile.svelte') })
 
   let user = $state(null)
   let loading = $state(true)

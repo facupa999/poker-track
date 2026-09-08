@@ -2,10 +2,12 @@
   import { link, push } from 'svelte-spa-router'
   import { register } from '../lib/auth.js'
   import { destinationAfterAuth } from '../lib/navigation.js'
+  import { userFacingError } from '../lib/utils/errors.js'
 
   let displayName = $state('')
   let email = $state('')
   let password = $state('')
+  let passwordConfirmation = $state('')
   let error = $state('')
   let loading = $state(false)
 
@@ -13,13 +15,16 @@
     event.preventDefault()
     loading = true
     error = ''
+    if (password !== passwordConfirmation) {
+      error = 'Las contraseñas no coinciden.'
+      loading = false
+      return
+    }
     try {
       await register(email, password, displayName)
       push(destinationAfterAuth())
     } catch (cause) {
-      error = cause.code === 'auth/email-already-in-use'
-        ? 'Ya existe una cuenta con ese email.'
-        : (cause.message || 'No se pudo crear la cuenta')
+      error = userFacingError(cause, 'No se pudo crear la cuenta')
     } finally {
       loading = false
     }
@@ -39,6 +44,8 @@
       <input id="register-email" type="email" bind:value={email} autocomplete="email" required />
       <label for="register-password">Contraseña</label>
       <input id="register-password" type="password" bind:value={password} autocomplete="new-password" minlength="6" required />
+      <label for="register-password-confirmation">Repetir contraseña</label>
+      <input id="register-password-confirmation" type="password" bind:value={passwordConfirmation} autocomplete="new-password" minlength="6" required />
       <button type="submit" disabled={loading}>{loading ? 'Registrando...' : 'Registrarse'}</button>
       <a href="/login" use:link>¿Ya tenés cuenta? Ingresá</a>
     </form>

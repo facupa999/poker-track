@@ -8,6 +8,7 @@
     resolveAdvancePayment,
     resolveEarlyExit,
   } from '../lib/services/earlyExitService.js'
+  import { userFacingError } from '../lib/utils/errors.js'
 
   let {
     sessionId,
@@ -17,17 +18,20 @@
     currentUserId,
     isAdmin,
     disabled = false,
+    pendingInPanel = false,
   } = $props()
 
   let exitAmounts = $state({})
   let paymentReceivers = $state({})
   let correctionAmounts = $state({})
   let correctionReceivers = $state({})
+  let correctionReasons = $state({})
   let busyKey = $state('')
   let error = $state('')
 
   const keyOf = (player) => player.userId || player.playerId || player.displayName
   const stateOf = (player) => player.state || 'active'
+  const playerLabel = (player) => `Lugar ${player.seatNumber || '—'} · ${player.displayName}`
   const activePlayers = $derived(players.filter((player) => stateOf(player) === 'active'))
   const currentExits = $derived(earlyExits.filter((exit) => exit.status === 'confirmed'))
   const pendingExits = $derived(earlyExits.filter((exit) => exit.status === 'pending'))
@@ -74,7 +78,7 @@
     try {
       await action()
     } catch (cause) {
-      error = cause.message || 'No se pudo completar la acción'
+      error = userFacingError(cause, 'No se pudo completar la acción')
     } finally {
       busyKey = ''
     }
@@ -100,14 +104,14 @@
   function submitExitCorrection(exit) {
     const amount = Number(correctionAmounts[exit.id])
     if (!Number.isSafeInteger(amount) || amount < 0) return
-    run(`correct-exit-${exit.id}`, () => correctEarlyExit({ exitId: exit.id, cashoutAmount: amount }))
+    run(`correct-exit-${exit.id}`, () => correctEarlyExit({ exitId: exit.id, cashoutAmount: amount, reason: correctionReasons[exit.id] || '' }))
   }
 
   function submitPaymentCorrection(payment) {
     const options = candidates(payment.fromPlayerId)
     const toPlayerId = correctionReceivers[payment.id] || (options[0] ? keyOf(options[0]) : '')
     if (!toPlayerId) return
-    run(`correct-payment-${payment.id}`, () => correctAdvancePayment({ paymentId: payment.id, toPlayerId }))
+    run(`correct-payment-${payment.id}`, () => correctAdvancePayment({ paymentId: payment.id, toPlayerId, reason: correctionReasons[payment.id] || '' }))
   }
 </script>
 
@@ -120,7 +124,7 @@
   {#each players.filter(mayRequest) as player}
     {@const id = keyOf(player)}
     <div class="request-row">
-      <label for="early-exit-{id}">{id === currentUserId ? 'Mis fichas al retirarme' : `Fichas de ${player.displayName}`}</label>
+      <label for="early-exit-{id}">{id === currentUserId ? 'Mis fichas al retirarme' : `Fichas de ${playerLabel(player)}`}</label>
       <div class="inline-form">
         <input
           id="early-exit-{id}"
@@ -149,7 +153,7 @@
             <b>{exit.playerDisplayName}</b> retira ${exit.cashoutAmount.toLocaleString()}
             <span>{outcomeText(exit)}</span>
           </div>
-          {#if isAdmin}
+          {#if isAdmin && !pendingInPanel}
             <div class="actions">
               <button class="confirm" onclick={() => run(`confirm-${exit.id}`, () => resolveEarlyExit({ exitId: exit.id, decision: 'confirmed' }))} disabled={disabled || Boolean(busyKey)}>Confirmar</button>
               <button class="danger" onclick={() => run(`reject-${exit.id}`, () => resolveEarlyExit({ exitId: exit.id, decision: 'rejected' }))} disabled={disabled || Boolean(busyKey)}>Rechazar</button>
@@ -175,17 +179,18 @@
           {#if payment}
             <div class="payment" class:pending={payment.status === 'pending'}>
               <span>Pago a {payment.toPlayerDisplayName}: ${payment.amount.toLocaleString()} · {payment.status === 'confirmed' ? 'confirmado' : 'pendiente'}</span>
-              {#if payment.status === 'pending' && mayResolvePayment(payment)}
+              {#if payment.status === 'pending' && mayResolvePayment(payment) && !(isAdmin && pendingInPanel)}
                 <div class="actions">
                   <button class="confirm" onclick={() => run(`confirm-payment-${payment.id}`, () => resolveAdvancePayment({ paymentId: payment.id, decision: 'confirmed' }))} disabled={disabled || Boolean(busyKey)}>Confirmar recepción</button>
                   <button class="danger" onclick={() => run(`cancel-payment-${payment.id}`, () => resolveAdvancePayment({ paymentId: payment.id, decision: 'cancelled' }))} disabled={disabled || Boolean(busyKey)}>Cancelar</button>
                 </div>
               {/if}
               {#if isAdmin}
+                <input type="text" bind:value={correctionReasons[payment.id]} maxlength="240" placeholder="Motivo de corrección (opcional)" aria-label="Motivo de corrección del receptor" disabled={disabled || Boolean(busyKey)} />
                 <div class="inline-form compact">
                   <select bind:value={correctionReceivers[payment.id]} disabled={disabled || Boolean(busyKey)} aria-label="Corregir receptor">
                     {#each candidates(payment.fromPlayerId) as player}
-                      <option value={keyOf(player)}>{player.displayName}</option>
+                      <option value={keyOf(player)}>{playerLabel(player)}</option>
                     {/each}
                   </select>
                   <button onclick={() => submitPaymentCorrection(payment)} disabled={disabled || Boolean(busyKey) || candidates(payment.fromPlayerId).length === 0}>Corregir receptor</button>
@@ -196,7 +201,7 @@
             <div class="inline-form compact">
               <select bind:value={paymentReceivers[exit.id]} disabled={disabled || Boolean(busyKey)} aria-label="Jugador que recibe el pago">
                 {#each candidates(exit.playerId) as player}
-                  <option value={keyOf(player)}>{player.displayName}</option>
+                  <option value={keyOf(player)}>{playerLabel(player)}</option>
                 {/each}
               </select>
               <button onclick={() => submitPayment(exit)} disabled={disabled || Boolean(busyKey) || candidates(exit.playerId).length === 0}>Registrar pago</button>
@@ -204,6 +209,7 @@
           {/if}
           {#if isAdmin}
             <div class="admin-tools">
+              <input type="text" bind:value={correctionReasons[exit.id]} maxlength="240" placeholder="Motivo de corrección (opcional)" aria-label="Motivo de corrección de fichas" disabled={disabled || Boolean(busyKey)} />
               <div class="inline-form compact">
                 <input type="number" inputmode="numeric" min="0" max="100000000" step="1" placeholder={exit.cashoutAmount} bind:value={correctionAmounts[exit.id]} aria-label="Corregir fichas retiradas" disabled={disabled || Boolean(busyKey)} />
                 <button onclick={() => submitExitCorrection(exit)} disabled={disabled || Boolean(busyKey) || correctionAmounts[exit.id] === undefined || correctionAmounts[exit.id] === ''}>Corregir fichas</button>

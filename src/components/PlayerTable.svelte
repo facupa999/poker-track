@@ -2,7 +2,7 @@
   import { confirmBuyin, rejectBuyin, cancelBuyin } from '../lib/services/buyinService.js'
   import { calculateAverageEntry } from '../lib/utils/playerTotals.js'
 
-  let { players, buyins, currentUserId, isAdmin, disabled = false } = $props()
+  let { players, buyins, currentUserId, isAdmin, disabled = false, pendingInPanel = false, onBuyin } = $props()
 
   let rows = $derived(
     players.map((p) => {
@@ -111,7 +111,7 @@
           </div>
         </div>
       {/if}
-      {#if isAdmin && row.pending.length > 0}
+      {#if isAdmin && !pendingInPanel && row.pending.length > 0}
         <div class="admin-pending">
           <span>Solicitudes pendientes</span>
           {#each row.pending as buyin}
@@ -125,6 +125,11 @@
           {/each}
         </div>
       {/if}
+      {#if onBuyin && (row.state || 'active') === 'active' && (isAdmin || row.userId === currentUserId)}
+        <button class="add-buyin" onclick={() => onBuyin(row)} disabled={disabled || row.pending.length > 0}>
+          {row.pending.length > 0 ? 'Compra pendiente' : '+ Agregar compra'}
+        </button>
+      {/if}
     </div>
   {/each}
 
@@ -135,13 +140,15 @@
     </div>
     <div class="average-row">
       <span>Entrada promedio</span>
-      <strong>${averageEntry.toLocaleString()}</strong>
+      <strong>${averageEntry.toLocaleString('es-AR', { maximumFractionDigits: 2 })}</strong>
     </div>
   </div>
 </div>
 
 <style>
   .player-cards { display: flex; flex-direction: column; gap: 0.5rem; }
+  .add-buyin { align-self: flex-start; min-height: 44px; padding: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-alt); color: var(--link); font-weight: 650; }
+  .add-buyin:disabled { opacity: 0.5; }
 
   .player-card {
     background: var(--surface);

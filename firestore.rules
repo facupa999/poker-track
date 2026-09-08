@@ -48,6 +48,7 @@ service cloud.firestore {
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() > 0
         && request.resource.data.displayName.size() <= 80;
+      allow delete: if request.auth != null && request.auth.uid == userId;
     }
 
     match /sessions/{sessionId} {
@@ -60,22 +61,29 @@ service cloud.firestore {
       // exclusivamente con Admin SDK desde Functions.
       allow create: if false;
       allow update, delete: if false;
+      match /activity/{activityId} {
+        allow read: if isSessionMember(sessionId);
+        allow write: if false;
+      }
     }
 
     match /buyins/{buyinId} {
-      allow read: if request.auth != null && isSessionMember(resource.data.sessionId);
+      allow read: if request.auth != null
+        && (resource.data.playerId == request.auth.uid || isSessionMember(resource.data.sessionId));
       // Altas, resoluciones y cancelaciones pasan por callables transaccionales.
       allow create, update, delete: if false;
     }
 
     match /cashouts/{cashoutId} {
-      allow read: if request.auth != null && isSessionMember(resource.data.sessionId);
+      allow read: if request.auth != null
+        && (resource.data.playerId == request.auth.uid || isSessionMember(resource.data.sessionId));
       // El conjunto completo se reemplaza en una transacción desde Functions.
       allow create, update, delete: if false;
     }
 
     match /earlyExits/{exitId} {
-      allow read: if request.auth != null && isSessionMember(resource.data.sessionId);
+      allow read: if request.auth != null
+        && (resource.data.playerId == request.auth.uid || isSessionMember(resource.data.sessionId));
       allow create, update, delete: if false;
     }
 
@@ -100,14 +108,8 @@ service cloud.firestore {
     match /settlements/{settlementId} {
       allow read: if request.auth != null && isSessionMember(resource.data.sessionId);
       // La liquidación se genera únicamente dentro de la Function callable de cierre.
-      allow create, delete: if false;
-      allow update: if request.auth != null
-        && resource.data.status == 'pending'
-        && request.resource.data.status == 'paid'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
-        && (isSessionAdmin(resource.data.sessionId)
-          || request.auth.uid == resource.data.fromPlayerId
-          || request.auth.uid == resource.data.toPlayerId);
+      // Los cambios de pago también pasan por Functions para registrar autor y fecha.
+      allow create, update, delete: if false;
     }
   }
 }

@@ -23,7 +23,7 @@ import {
 let testEnv
 const now = Timestamp.fromMillis(1_700_000_000_000)
 const session = {
-  name: 'Prueba', createdAt: now, closedAt: null, status: 'active', createdBy: 'admin',
+  name: 'Prueba', createdAt: now, closedAt: null, status: 'active', stage: 'active', createdBy: 'admin',
   adminDisplayName: 'Admin', totalPot: 0,
   players: [
     { userId: 'admin', displayName: 'Admin' },
@@ -83,6 +83,8 @@ describe('Firestore rules', () => {
 
   it('restringe el perfil p\u00fablico a un nombre v\u00e1lido y sin datos privados', async () => {
     const playerDb = testEnv.authenticatedContext('player').firestore()
+    await assertSucceeds(setDoc(doc(playerDb, 'publicProfiles/player'), { displayName: 'Jugador' }))
+    await assertSucceeds(deleteDoc(doc(playerDb, 'publicProfiles/player')))
     await assertSucceeds(setDoc(doc(playerDb, 'publicProfiles/player'), { displayName: 'Jugador' }))
     await assertFails(setDoc(doc(playerDb, 'publicProfiles/other'), { displayName: 'Otro' }))
     await assertFails(setDoc(doc(playerDb, 'publicProfiles/player'), { displayName: '' }))
@@ -178,6 +180,21 @@ describe('Firestore rules', () => {
     await assertSucceeds(getDocs(playerBuyins))
   })
 
+  it('permite consultar únicamente los movimientos propios para estadísticas', async () => {
+    await seedSession()
+    await seed('buyins/own-stat', buyin({ status: 'confirmed', confirmedAt: now }))
+    await seed('buyins/other-stat', buyin({ playerId: 'admin', addedBy: 'admin', status: 'confirmed', confirmedAt: now }))
+    await seed('cashouts/own-stat', { sessionId: 'session-1', playerId: 'player', amount: 500, createdAt: now, addedBy: 'admin' })
+    await seed('earlyExits/own-stat', { sessionId: 'session-1', playerId: 'player', cashoutAmount: 500, status: 'confirmed', createdAt: now })
+    const playerDb = testEnv.authenticatedContext('player').firestore()
+    const outsiderDb = testEnv.authenticatedContext('outsider').firestore()
+
+    for (const collectionName of ['buyins', 'cashouts', 'earlyExits']) {
+      await assertSucceeds(getDocs(query(collection(playerDb, collectionName), where('playerId', '==', 'player'))))
+      await assertFails(getDocs(query(collection(outsiderDb, collectionName), where('playerId', '==', 'player'))))
+    }
+  })
+
   it('reserva la resolución de solicitudes a Cloud Functions', async () => {
     await seedSession()
     await testEnv.withSecurityRulesDisabled(async (context) => {
@@ -242,14 +259,15 @@ describe('Firestore rules', () => {
     await assertFails(updateDoc(doc(playerDb, 'advancePayments/payment-1'), { status: 'confirmed' }))
   })
 
-  it('s\u00f3lo permite a participantes marcar una liquidaci\u00f3n como pagada', async () => {
+  it('exige Functions para registrar y deshacer pagos, incluso a participantes', async () => {
     await seedSession({ status: 'closed', closedAt: now })
     await seed('settlements/pending', {
       sessionId: 'session-1', fromPlayerId: 'player', toPlayerId: 'admin', amount: 100, status: 'pending', createdAt: now,
     })
     const playerDb = testEnv.authenticatedContext('player').firestore()
     const outsiderDb = testEnv.authenticatedContext('outsider').firestore()
-    await assertSucceeds(updateDoc(doc(playerDb, 'settlements/pending'), { status: 'paid' }))
+    await assertFails(updateDoc(doc(playerDb, 'settlements/pending'), { status: 'paid' }))
+    await assertFails(updateDoc(doc(playerDb, 'settlements/pending'), { status: 'pending' }))
 
     await seed('settlements/second', {
       sessionId: 'session-1', fromPlayerId: 'player', toPlayerId: 'admin', amount: 100, status: 'pending', createdAt: now,
@@ -258,14 +276,14 @@ describe('Firestore rules', () => {
     await assertFails(updateDoc(doc(playerDb, 'settlements/second'), { status: 'paid', amount: 1 }))
   })
 
-  it('reconoce al admin transferido al marcar una liquidación', async () => {
+  it('impide que ambos admins eviten el registro de movimientos con una escritura directa', async () => {
     await seedSession({ status: 'closed', closedAt: now, adminId: 'player' })
     await seed('settlements/admin-only', {
       sessionId: 'session-1', fromPlayerId: 'guest-1', toPlayerId: 'guest-2', amount: 100, status: 'pending', createdAt: now,
     })
     const newAdminDb = testEnv.authenticatedContext('player').firestore()
     const oldAdminDb = testEnv.authenticatedContext('admin').firestore()
-    await assertSucceeds(updateDoc(doc(newAdminDb, 'settlements/admin-only'), { status: 'paid' }))
+    await assertFails(updateDoc(doc(newAdminDb, 'settlements/admin-only'), { status: 'paid' }))
 
     await seed('settlements/old-admin', {
       sessionId: 'session-1', fromPlayerId: 'guest-1', toPlayerId: 'guest-2', amount: 100, status: 'pending', createdAt: now,
@@ -280,5 +298,20 @@ describe('Firestore rules', () => {
     await assertFails(setDoc(doc(adminDb, 'settlements/direct'), {
       sessionId: 'session-1', fromPlayerId: 'player', toPlayerId: 'admin', amount: 100, status: 'pending', createdAt: now,
     }))
+  })
+
+  it('permite consultar la cronología solo a miembros y no permite alterarla', async () => {
+    await seedSession()
+    await seed('sessions/session-1/activity/event-1', { type: 'buyin_created', occurredAt: now, actorId: 'admin', actorName: 'Admin' })
+    const memberDb = testEnv.authenticatedContext('player').firestore()
+    const adminDb = testEnv.authenticatedContext('admin').firestore()
+    const outsiderDb = testEnv.authenticatedContext('outsider').firestore()
+    const anonymousDb = testEnv.unauthenticatedContext().firestore()
+    await assertSucceeds(getDocs(query(collection(memberDb, 'sessions/session-1/activity'), orderBy('occurredAt', 'desc'))))
+    await assertFails(getDoc(doc(outsiderDb, 'sessions/session-1/activity/event-1')))
+    await assertFails(getDoc(doc(anonymousDb, 'sessions/session-1/activity/event-1')))
+    await assertFails(setDoc(doc(adminDb, 'sessions/session-1/activity/fake'), { actorId: 'player', type: 'settlement_paid', occurredAt: now }))
+    await assertFails(updateDoc(doc(adminDb, 'sessions/session-1/activity/event-1'), { actorName: 'Otro' }))
+    await assertFails(deleteDoc(doc(memberDb, 'sessions/session-1/activity/event-1')))
   })
 })

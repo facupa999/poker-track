@@ -1,5 +1,15 @@
 # Operación y control de costos
 
+## Historial y registro de movimientos
+
+Los movimientos nuevos se guardan en `sessions/{sessionId}/activity` junto con cada operación, en la misma transacción o lote. Incluyen autor, nombre visible en ese momento, fecha del servidor, importes y motivos disponibles. Solo los miembros de la partida pueden leerlos y ningún cliente puede crearlos, editarlos o borrarlos.
+
+Las marcas y reversiones de pago usan ahora la callable `setSettlementStatus`, con los mismos actores autorizados (admin actual, pagador o receptor), limitada a partidas cerradas. Las escrituras directas en `settlements` quedan bloqueadas para evitar cambios sin registro. Publicar Functions, Firestore Rules y Hosting como una misma entrega; no publicar solo Hosting. Las pestañas que tengan una versión antigua deberán recargarse para registrar pagos.
+
+No se necesita migración de partidas antiguas: la interfaz reconstruye los hechos disponibles y señala expresamente autores o fechas faltantes. No puede recuperar cambios intermedios que nunca se almacenaron. El registro detallado comienza cuando se despliega esta versión de Functions.
+
+Historial y Estadísticas comparten cálculos y consultas personales. Los filtros se aplican al conjunto completo antes de paginar la vista; las fechas usan el día de cierre en Argentina. La curva comienza en cero para la selección filtrada y excluye partidas sin fecha, que siguen incluidas en los totales sin filtro temporal. La cronología se suscribe solo mientras está desplegada. Estas consultas completas deben revisarse si crece considerablemente el historial por usuario.
+
 ## App Check gradual
 
 1. Crear una clave web de reCAPTCHA Enterprise y registrarla para la app web en Firebase App Check.

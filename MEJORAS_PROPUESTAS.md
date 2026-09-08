@@ -29,6 +29,28 @@ Ejemplo:
 
 ## Backlog
 
+- [x] **~~U3 — Resultados históricos, filtros y evolución acumulada~~**
+  - Aplicada: 08/09/2026, cambios locales.
+  - [x] Mostrar resultado personal, compras y fichas de salida en cada partida del historial.
+  - [x] Compartir cálculos y filtros por fecha de cierre y lugar entre Historial y Estadísticas; filtrar antes de paginar.
+  - [x] Mostrar curva acumulada con exploración por partida, pérdidas, empates y períodos filtrados.
+
+- [x] **~~U4 — Registro permanente de movimientos de la mesa~~**
+  - Aplicada: 08/09/2026, cambios locales; requiere desplegar Functions, Rules y Hosting.
+  - [x] Registrar operaciones y movimientos atómicamente, con autor, fecha, importes y motivos disponibles.
+  - [x] Conservar confirmaciones, correcciones, anulaciones, cierres cancelados y reversiones de pago.
+  - [x] Agregar cronología con filtros por tipo y búsqueda por persona, acción o motivo.
+  - [x] Restringir escritura a Functions y lectura a miembros; reconstruir datos anteriores sin inventar autores ni fechas.
+
+- [x] **~~U2 — Agilizar pendientes, recompras, cierre y liquidación personal~~**
+  - Aplicada: 07/09/2026, cambios locales.
+  - [x] Reunir las solicitudes de compras, salidas y pagos anticipados en un panel del admin con acciones y contador.
+  - [x] Abrir la compra desde la tarjeta del jugador con su selección precargada.
+  - [x] Ofrecer montos rápidos desde $4.000, en incrementos de $2.000, hasta el promedio real; conservar monto manual libre.
+  - [x] Separar completar montos, revisar diferencias y liquidar; mostrar el progreso también en móvil.
+  - [x] Mostrar pagos y cobros personales, copiar importes y compartir un resumen propio o de la mesa por WhatsApp.
+  - [x] Diferenciar liquidación preliminar y definitiva, y reflejar pagos y reversiones desde otros dispositivos.
+
 - [x] **~~R1 — Blindar buy-ins contra bloqueos y abuso~~**
   - Prioridad: crítica.
   - Esfuerzo estimado: medio.

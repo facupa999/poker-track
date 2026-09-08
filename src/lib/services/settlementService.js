@@ -1,5 +1,5 @@
 import { db, functions } from '../firebase.js'
-import { collection, getDocs, doc, updateDoc, query, where, onSnapshot } from 'firebase/firestore'
+import { collection, getDocs, query, where, onSnapshot } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { calculateSettlement } from '../utils/settlement.js'
 
@@ -31,5 +31,9 @@ export function listenSettlements(sessionId, callback, onError) {
 }
 
 export async function markAsPaid(settlementId) {
-  await updateDoc(doc(db, 'settlements', settlementId), { status: 'paid' })
+  await httpsCallable(functions, 'setSettlementStatus')({ settlementId, status: 'paid' })
+}
+
+export async function markAsUnpaid(settlementId) {
+  await httpsCallable(functions, 'setSettlementStatus')({ settlementId, status: 'pending' })
 }

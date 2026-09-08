@@ -11,10 +11,12 @@ import {
   formatSessionName,
   isValidAmount,
   isActiveSessionStatus,
+  isSessionOpenForPlay,
   normalizeCashoutAmounts,
   normalizeHostName,
   playerState,
   shouldNotifyAdminAddedBuyin,
+  sessionStage,
 } from './finance.js'
 
 const players = [
@@ -23,6 +25,14 @@ const players = [
 ]
 
 describe('dominio financiero de Functions', () => {
+  it('mantiene compatibilidad y bloquea cambios durante el cierre', () => {
+    expect(sessionStage({ status: 'active' })).toBe('active')
+    expect(isSessionOpenForPlay({ status: 'active' })).toBe(true)
+    expect(isSessionOpenForPlay({ status: 'active', stage: 'cashout' })).toBe(false)
+    expect(isSessionOpenForPlay({ status: 'active', stage: 'settlement' })).toBe(false)
+    expect(isSessionOpenForPlay({ status: 'closed', stage: 'active' })).toBe(false)
+  })
+
   it('genera el nombre de sesión con fecha y hora de Buenos Aires', () => {
     expect(formatSessionName(new Date('2026-08-20T03:45:00Z'))).toBe('20/08/2026 00:45')
   })

@@ -1,33 +1,38 @@
 <script>
   import { push } from 'svelte-spa-router'
   import { auth } from '../lib/auth.js'
-  import { getPlayerStats } from '../lib/services/statsService.js'
+  import { listenPlayerStats } from '../lib/services/statsService.js'
+  import { filterPlayerResults, summarizePlayerResults } from '../lib/utils/playerStats.js'
+  import ResultFilters from '../components/ResultFilters.svelte'
+  import ResultsChart from '../components/ResultsChart.svelte'
   import MobileNav from '../components/MobileNav.svelte'
 
-  let stats = $state(null)
+  let sessions = $state([])
+  let from = $state('')
+  let to = $state('')
+  let location = $state('')
+  let visibleLimit = $state(25)
+  let stats = $derived(summarizePlayerResults(filterPlayerResults(sessions, { from, to, location })))
   let loading = $state(true)
   let loadError = $state('')
   let retryVersion = $state(0)
 
   $effect(() => {
     retryVersion
-    load()
-  })
-
-  async function load() {
     loading = true
     loadError = ''
-    try {
-      stats = await getPlayerStats(auth.currentUser.uid)
-    } catch {
-      loadError = 'Error al cargar las estadísticas'
-    } finally {
+    return listenPlayerStats(auth.currentUser.uid, (data) => {
+      sessions = data.sessions
       loading = false
-    }
-  }
+    }, () => {
+      loadError = 'Error al cargar las estadísticas'
+      loading = false
+    })
+  })
+  $effect(() => { from; to; location; visibleLimit = 25 })
 
   function format(number) {
-    return '$' + Number(number).toLocaleString('es-AR')
+    return (number < 0 ? '−' : '') + '$' + Math.abs(Number(number)).toLocaleString('es-AR')
   }
 
   function netClass(number) {
@@ -49,9 +54,11 @@
       </div>
     {:else if loading}
       <p class="status" aria-live="polite">Cargando...</p>
-    {:else if !stats || stats.sessionsPlayed === 0}
+    {:else if sessions.length === 0}
       <p class="status">Todavía no hay sesiones cerradas</p>
     {:else}
+      <ResultFilters {sessions} bind:from bind:to bind:location />
+      {#if stats.sessionsPlayed === 0}<p class="status" role="status">No hay partidas para estos filtros.</p>{/if}
       <div class="summary">
         <div class="stat-card"><span class="stat-label">Partidas jugadas</span><span class="stat-value">{stats.sessionsPlayed}</span></div>
         <div class="stat-card"><span class="stat-label">Ganadas</span><span class="stat-value pos">{stats.profitableSessions}</span></div>
@@ -60,9 +67,11 @@
         <div class="stat-card total"><span class="stat-label">Resultado neto</span><span class="stat-value {netClass(stats.totalNet)}">{format(stats.totalNet)}</span></div>
       </div>
 
+      <ResultsChart sessions={stats.sessions} />
+
       <h2>Detalle por partida</h2>
       <div class="session-list">
-        {#each stats.sessions as session}
+        {#each stats.sessions.slice(0, visibleLimit) as session (session.sessionId)}
           <button class="session-row" onclick={() => push(`/session/${session.sessionId}`)}>
             <span class="row-name">{session.sessionName}</span>
             <span class="row-meta">
@@ -74,6 +83,7 @@
           </button>
         {/each}
       </div>
+      {#if stats.sessions.length > visibleLimit}<button class="load-more" onclick={() => visibleLimit += 25}>Cargar más</button>{/if}
     {/if}
   </main>
   <MobileNav active="stats" />
@@ -108,6 +118,7 @@
   .metric { display: flex; flex-direction: column; align-items: flex-end; gap: 0.1rem; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
   .metric small { color: var(--text-secondary); font-size: 0.75rem; }
   .metric.net { font-weight: 700; }
+  .load-more { display: block; margin: 1rem auto; min-height: 44px; padding: 0.6rem 1rem; color: var(--link); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 
   @media (max-width: 640px) {
     .layout { padding-bottom: calc(4.8rem + var(--safe-b)); }

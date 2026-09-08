@@ -1,45 +1,110 @@
 <script>
+  import { onDestroy } from 'svelte'
   import { push } from 'svelte-spa-router'
   import { auth, getPrivateProfile, logout, saveProfile } from '../lib/auth.js'
   import { storage } from '../lib/firebase.js'
-  import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage'
+  import { deleteObject, getBlob, ref, uploadBytes } from 'firebase/storage'
   import MobileNav from '../components/MobileNav.svelte'
-  import { enableNotifications } from '../lib/notifications.js'
+  import { enableNotifications, notificationsAreReady } from '../lib/notifications.js'
   import { getTheme, toggleTheme } from '../lib/theme.js'
+  import { userFacingError } from '../lib/utils/errors.js'
 
   let displayName = $state(auth.currentUser?.displayName || '')
   let photoURL = $state('')
   let selectedFile = $state(null)
+  let storedPreview = $state('')
+  let selectedPreview = $state('')
+  let hasStoredPhoto = $state(false)
+  let confirmingPhotoRemoval = $state(false)
   let loading = $state(true)
   let saving = $state(false)
   let error = $state('')
   let success = $state('')
   let dark = $state(getTheme() === 'dark')
   let enablingNotifications = $state(false)
-  let notificationsReady = $state('Notification' in window && Notification.permission === 'granted')
+  let notificationsReady = $state(notificationsAreReady(auth.currentUser?.uid))
   let settingsMessage = $state('')
   let settingsError = $state(false)
 
   const avatarRef = () => ref(storage, `avatars/${auth.currentUser.uid}/profile`)
 
+  function revokePreview(url) {
+    if (url?.startsWith('blob:')) URL.revokeObjectURL(url)
+  }
+
+  function clearSelectedPreview() {
+    revokePreview(selectedPreview)
+    selectedPreview = ''
+  }
+
+  function setStoredPreview(url) {
+    revokePreview(storedPreview)
+    storedPreview = url
+    photoURL = url
+  }
+
+  onDestroy(() => {
+    revokePreview(storedPreview)
+    revokePreview(selectedPreview)
+  })
+
   $effect(() => {
-    getPrivateProfile(auth.currentUser.uid)
-      .then((profile) => { photoURL = profile?.photoURL || auth.currentUser?.photoURL || '' })
-      .catch(() => { error = 'No se pudo cargar tu perfil' })
-      .finally(() => { loading = false })
+    let cancelled = false
+    async function loadProfile() {
+      try {
+        const profile = await getPrivateProfile(auth.currentUser.uid)
+        if (cancelled) return
+        displayName = profile?.displayName || auth.currentUser?.displayName || ''
+        if (profile?.hasPhoto || profile?.photoURL || auth.currentUser?.photoURL) {
+          try {
+            const blob = await getBlob(avatarRef())
+            if (cancelled) return
+            hasStoredPhoto = true
+            setStoredPreview(URL.createObjectURL(blob))
+          } catch (cause) {
+            if (cause.code !== 'storage/object-not-found') throw cause
+            hasStoredPhoto = false
+          }
+        }
+      } catch (cause) {
+        if (!cancelled) error = userFacingError(cause, 'No se pudo cargar tu perfil')
+      } finally {
+        if (!cancelled) loading = false
+      }
+    }
+    loadProfile()
+    return () => { cancelled = true }
+  })
+
+  $effect(() => {
+    const handler = (event) => {
+      if (event.detail?.userId === auth.currentUser?.uid) notificationsReady = event.detail.ready
+    }
+    window.addEventListener('pokertrack:notification-state', handler)
+    return () => window.removeEventListener('pokertrack:notification-state', handler)
   })
 
   function handleFile(event) {
     const file = event.currentTarget.files?.[0]
     error = ''
-    if (!file) return
+    if (!file) {
+      selectedFile = null
+      clearSelectedPreview()
+      photoURL = storedPreview
+      return
+    }
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
       error = 'Elegí una imagen JPEG, PNG o WebP de hasta 5 MB.'
+      selectedFile = null
+      clearSelectedPreview()
+      photoURL = storedPreview
       event.currentTarget.value = ''
       return
     }
+    clearSelectedPreview()
     selectedFile = file
-    photoURL = URL.createObjectURL(file)
+    selectedPreview = URL.createObjectURL(file)
+    photoURL = selectedPreview
   }
 
   async function handleSave(event) {
@@ -48,17 +113,21 @@
     error = ''
     success = ''
     try {
-      let nextPhotoURL = photoURL
+      let uploadedBlob = null
       if (selectedFile) {
         await uploadBytes(avatarRef(), selectedFile, { contentType: selectedFile.type })
-        nextPhotoURL = await getDownloadURL(avatarRef())
+        uploadedBlob = await getBlob(avatarRef())
       }
-      await saveProfile({ displayName, photoURL: nextPhotoURL })
-      photoURL = nextPhotoURL
+      await saveProfile({ displayName, hasPhoto: Boolean(selectedFile || hasStoredPhoto) })
+      if (uploadedBlob) {
+        clearSelectedPreview()
+        setStoredPreview(URL.createObjectURL(uploadedBlob))
+        hasStoredPhoto = true
+      }
       selectedFile = null
       success = 'Perfil actualizado.'
     } catch (cause) {
-      error = cause.message || 'No se pudo actualizar el perfil'
+      error = userFacingError(cause, 'No se pudo actualizar el perfil')
     } finally {
       saving = false
     }
@@ -68,16 +137,28 @@
     saving = true
     error = ''
     success = ''
+    let deleted = false
     try {
       try { await deleteObject(avatarRef()) } catch (cause) {
         if (cause.code !== 'storage/object-not-found') throw cause
       }
-      await saveProfile({ displayName, photoURL: null })
+      deleted = true
+      await saveProfile({ displayName, hasPhoto: false })
+      clearSelectedPreview()
+      setStoredPreview('')
+      hasStoredPhoto = false
       photoURL = ''
       selectedFile = null
       success = 'Foto eliminada.'
+      confirmingPhotoRemoval = false
     } catch (cause) {
-      error = cause.message || 'No se pudo eliminar la foto'
+      if (deleted) {
+        clearSelectedPreview()
+        setStoredPreview('')
+        hasStoredPhoto = false
+        selectedFile = null
+      }
+      error = userFacingError(cause, 'No se pudo eliminar la foto')
     } finally {
       saving = false
     }
@@ -93,7 +174,7 @@
       settingsMessage = 'Notificaciones activadas en este dispositivo.'
     } catch (cause) {
       settingsError = true
-      settingsMessage = cause.message || 'No se pudieron activar las notificaciones'
+      settingsMessage = userFacingError(cause, 'No se pudieron activar las notificaciones')
     } finally {
       enablingNotifications = false
     }
@@ -123,10 +204,20 @@
         <input id="display-name" type="text" bind:value={displayName} maxlength="80" required />
         <label for="photo">Foto opcional</label>
         <input id="photo" type="file" accept="image/jpeg,image/png,image/webp" onchange={handleFile} />
-        <p class="hint">JPEG, PNG o WebP; máximo 5 MB. Tu foto es privada.</p>
+        <p class="hint">JPEG, PNG o WebP; máximo 5 MB. Se descarga con tu sesión y no se publica en perfiles.</p>
         <button type="submit" disabled={saving}>{saving ? 'Guardando...' : 'Guardar cambios'}</button>
-        {#if photoURL}
-          <button type="button" class="secondary" onclick={removePhoto} disabled={saving}>Eliminar foto</button>
+        {#if photoURL || hasStoredPhoto}
+          {#if confirmingPhotoRemoval}
+            <div class="photo-confirmation" role="group" aria-label="Confirmar eliminación de foto">
+              <span>¿Eliminar definitivamente la foto?</span>
+              <div>
+                <button type="button" class="secondary" onclick={() => confirmingPhotoRemoval = false} disabled={saving}>Volver</button>
+                <button type="button" class="danger-button" onclick={removePhoto} disabled={saving}>{saving ? 'Eliminando...' : 'Confirmar eliminación'}</button>
+              </div>
+            </div>
+          {:else}
+            <button type="button" class="secondary" onclick={() => confirmingPhotoRemoval = true} disabled={saving}>Eliminar foto</button>
+          {/if}
         {/if}
       </form>
       <section class="settings-card" aria-labelledby="preferences-title">
@@ -149,10 +240,10 @@
           type="button"
           class="setting-row"
           onclick={handleNotifications}
-          disabled={enablingNotifications || notificationsReady}
+          disabled={enablingNotifications}
         >
           <span>Notificaciones</span>
-          <strong>{enablingNotifications ? 'Activando...' : notificationsReady ? 'Activadas' : 'Activar'}</strong>
+          <strong>{enablingNotifications ? 'Activando...' : notificationsReady ? 'Revalidar' : 'Activar'}</strong>
         </button>
         <button type="button" class="setting-row logout-button" onclick={handleLogout}>
           <span>Cerrar sesión</span>
@@ -180,6 +271,11 @@
   button:hover { background: var(--primary-hover); }
   .secondary { background: var(--surface-alt); color: var(--text); border: 1px solid var(--border); }
   .secondary:hover { background: var(--chip-bg); }
+  .photo-confirmation { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.7rem; color: var(--danger); background: var(--danger-bg); border-radius: var(--radius-sm); font-size: 0.88rem; }
+  .photo-confirmation > div { display: flex; gap: 0.5rem; }
+  .photo-confirmation button { flex: 1; }
+  .danger-button { background: var(--danger); }
+  .danger-button:hover { filter: brightness(0.92); }
   .hint, .status { color: var(--text-secondary); font-size: 0.85rem; margin: 0; }
   .error, .success { padding: 0.6rem; border-radius: var(--radius-sm); margin: 0; font-size: 0.9rem; }
   .error { background: var(--danger-bg); color: var(--danger); }

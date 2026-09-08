@@ -5,32 +5,62 @@
     window.matchMedia('(display-mode: standalone)').matches ||
     window.navigator.standalone
   )
+  let installError = $state('')
+  let dismissed = $state(Number(localStorage.getItem('pokertrack:pwa-dismissed-at') || 0) > Date.now() - 30 * 24 * 60 * 60 * 1000)
 
   $effect(() => {
     if (window.__deferredPrompt) {
       deferredPrompt = window.__deferredPrompt
       return
     }
-    const handler = (e) => { e.preventDefault(); deferredPrompt = e }
+    const handler = (e) => {
+      e.preventDefault()
+      window.__deferredPrompt = e
+      deferredPrompt = e
+    }
+    const installed = () => {
+      deferredPrompt = null
+      window.__deferredPrompt = null
+      isStandalone = true
+    }
     window.addEventListener('beforeinstallprompt', handler)
-    return () => window.removeEventListener('beforeinstallprompt', handler)
+    window.addEventListener('appinstalled', installed)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handler)
+      window.removeEventListener('appinstalled', installed)
+    }
   })
 
   async function install() {
     if (!deferredPrompt) return
-    deferredPrompt.prompt()
-    const result = await deferredPrompt.userChoice
+    installError = ''
+    const prompt = deferredPrompt
     deferredPrompt = null
+    window.__deferredPrompt = null
+    try {
+      await prompt.prompt()
+      const result = await prompt.userChoice
+      if (result.outcome !== 'accepted') dismiss()
+    } catch {
+      installError = 'No se pudo abrir la instalación. Probá desde el menú del navegador.'
+    }
+  }
+
+  function dismiss() {
+    dismissed = true
+    localStorage.setItem('pokertrack:pwa-dismissed-at', String(Date.now()))
   }
 </script>
 
-{#if !isStandalone}
+{#if !isStandalone && !dismissed && (deferredPrompt || isIOS)}
   <div class="pwa-banner">
     {#if deferredPrompt}
       <button class="install-btn" onclick={install}>Instalar app</button>
     {:else if isIOS}
       <p class="ios-hint">Compartir → Agregar a pantalla de inicio</p>
     {/if}
+    {#if installError}<p class="install-error" role="alert">{installError}</p>{/if}
+    <button class="dismiss-btn" onclick={dismiss} aria-label="Ocultar sugerencia de instalación">×</button>
   </div>
 {/if}
 
@@ -40,6 +70,9 @@
     bottom: calc(1.5rem + var(--safe-b));
     left: 1.5rem;
     z-index: 50;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
   }
   .install-btn {
     background: var(--surface);
@@ -54,6 +87,8 @@
     box-shadow: var(--shadow-lg);
   }
   .install-btn:hover { background: var(--surface-alt); }
+  .dismiss-btn { width: 34px; height: 34px; padding: 0; color: var(--text-secondary); background: var(--surface); border: 1px solid var(--border); border-radius: 50%; box-shadow: var(--shadow); }
+  .install-error { max-width: 260px; margin: 0; padding: 0.5rem; color: var(--danger); background: var(--danger-bg); border-radius: var(--radius-sm); font-size: 0.78rem; }
   .ios-hint {
     font-size: 0.8rem;
     color: var(--text-secondary);

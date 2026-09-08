@@ -1,24 +1,25 @@
 <script>
   import { link, push } from 'svelte-spa-router'
-  import { login, loginWithGoogle } from '../lib/auth.js'
+  import { login, loginWithGoogle, resetPassword } from '../lib/auth.js'
   import { destinationAfterAuth } from '../lib/navigation.js'
+  import { userFacingError } from '../lib/utils/errors.js'
 
   let email = $state('')
   let password = $state('')
   let error = $state('')
   let loading = $state(false)
+  let message = $state('')
 
   async function handleSubmit(event) {
     event.preventDefault()
     loading = true
     error = ''
+    message = ''
     try {
       await login(email, password)
       push(destinationAfterAuth())
     } catch (cause) {
-      error = cause.code === 'auth/invalid-credential'
-        ? 'El email o la contraseña no son correctos.'
-        : (cause.message || 'No se pudo iniciar sesión')
+      error = userFacingError(cause, 'No se pudo iniciar sesión')
     } finally {
       loading = false
     }
@@ -27,13 +28,26 @@
   async function handleGoogle() {
     loading = true
     error = ''
+    message = ''
     try {
       await loginWithGoogle()
       push(destinationAfterAuth())
     } catch (cause) {
-      error = cause.code === 'auth/popup-closed-by-user'
-        ? 'Se cerró la ventana de Google antes de completar el ingreso.'
-        : (cause.message || 'No se pudo iniciar sesión con Google')
+      error = userFacingError(cause, 'No se pudo iniciar sesión con Google')
+    } finally {
+      loading = false
+    }
+  }
+
+  async function handleResetPassword() {
+    error = ''
+    message = ''
+    loading = true
+    try {
+      await resetPassword(email)
+      message = 'Si existe una cuenta con ese email, recibirás un enlace para recuperar la contraseña.'
+    } catch (cause) {
+      error = userFacingError(cause, 'No se pudo enviar el enlace de recuperación')
     } finally {
       loading = false
     }
@@ -47,11 +61,13 @@
     <p class="sub">Ingresá a tu cuenta</p>
     <form onsubmit={handleSubmit}>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
+      {#if message}<p class="success" role="status">{message}</p>{/if}
       <label for="login-email">Email</label>
       <input id="login-email" type="email" bind:value={email} autocomplete="email" required />
       <label for="login-password">Contraseña</label>
       <input id="login-password" type="password" bind:value={password} autocomplete="current-password" required />
       <button type="submit" disabled={loading}>{loading ? 'Ingresando...' : 'Ingresar'}</button>
+      <button type="button" class="text-button" onclick={handleResetPassword} disabled={loading}>Olvidé mi contraseña</button>
       <div class="divider">o</div>
       <button type="button" class="google-btn" onclick={handleGoogle} disabled={loading}>Ingresar con Google</button>
       <a href="/register" use:link>¿No tenés cuenta? Registrate</a>
@@ -76,5 +92,8 @@
   .divider { display: flex; align-items: center; gap: 1rem; color: var(--text-secondary); font-size: 0.85rem; }
   .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
   .error { color: var(--danger); font-size: 0.85rem; background: var(--danger-bg); padding: 0.5rem 0.75rem; border-radius: var(--radius-sm); }
+  .success { color: var(--success); font-size: 0.85rem; background: var(--success-bg); padding: 0.5rem 0.75rem; border-radius: var(--radius-sm); }
+  .text-button { min-height: 36px; padding: 0.2rem; color: var(--link); background: transparent; }
+  .text-button:hover { background: var(--surface-alt); }
   a { margin-top: 0.25rem; font-size: 0.9rem; }
 </style>

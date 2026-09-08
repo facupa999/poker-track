@@ -1,5 +1,5 @@
 <script>
-  import { getAllPlayers } from '../lib/services/playerService.js'
+  import { searchPlayers } from '../lib/services/playerService.js'
 
   let { selectedPlayers = $bindable([]), excludedPlayers = [] } = $props()
 
@@ -10,18 +10,49 @@
   let loadError = $state('')
 
   $effect(() => {
+    const term = search.trim()
+    let cancelled = false
+    if (term.length < 2) {
+      registered = []
+      loading = false
+      loadError = ''
+      return
+    }
     loading = true
     loadError = ''
-    getAllPlayers()
+    const timer = setTimeout(() => searchPlayers(term)
       .then((players) => {
+        if (cancelled) return
         registered = players.filter((p) =>
           !selectedPlayers.some((sp) => sp.userId === p.id) &&
           !excludedPlayers.some((excluded) => excluded.userId === p.id)
         )
       })
-      .catch(() => { loadError = 'Error al cargar jugadores' })
-      .finally(() => { loading = false })
+      .catch(() => {
+        if (!cancelled) loadError = 'Error al cargar jugadores'
+      })
+      .finally(() => {
+        if (!cancelled) loading = false
+      }), 250)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
   })
+
+  function registeredLabel(player) {
+    return `${player.displayName} · usuario ${player.id.slice(0, 6)}`
+  }
+
+  function selectedLabel(player, index) {
+    if (player.userId) return `${player.displayName} · usuario ${player.userId.slice(0, 6)}`
+    const duplicateNumber = selectedPlayers
+      .slice(0, index + 1)
+      .filter((item) => !item.userId && item.displayName.toLowerCase() === player.displayName.toLowerCase())
+      .length
+    const duplicates = selectedPlayers.filter((item) => !item.userId && item.displayName.toLowerCase() === player.displayName.toLowerCase()).length
+    return duplicates > 1 ? `${player.displayName} · invitado ${duplicateNumber}` : player.displayName
+  }
 
   function addRegistered(player) {
     selectedPlayers = [...selectedPlayers, { userId: player.id, displayName: player.displayName }]
@@ -65,7 +96,7 @@
     <ul class="selected">
       {#each selectedPlayers as player, i}
         <li>
-          <span>{player.displayName}</span>
+          <span>{selectedLabel(player, i)}</span>
           {#if !player.userId}<span class="badge">invitado</span>{/if}
           <button type="button" onclick={() => remove(i)} class="remove" aria-label="Quitar a {player.displayName}">×</button>
         </li>
@@ -75,19 +106,21 @@
 
   <div class="add-registered">
     <label for="player-search">Buscar jugador registrado</label>
-    <input id="player-search" type="search" bind:value={search} placeholder="Escribí un nombre..." autocomplete="off" />
+    <input id="player-search" type="search" bind:value={search} placeholder="Escribí el comienzo del nombre..." autocomplete="off" />
     {#if loading}
       <p class="hint">Cargando jugadores...</p>
     {:else if search && filtered.length > 0}
       <ul class="suggestions">
         {#each filtered as player}
-          <button type="button" class="suggestion-item" onclick={() => addRegistered(player)}>
-            {player.displayName}
-          </button>
+          <li><button type="button" class="suggestion-item" onclick={() => addRegistered(player)}>
+            {registeredLabel(player)}
+          </button></li>
         {/each}
       </ul>
-    {:else if search && filtered.length === 0 && !loading}
+    {:else if search.trim().length >= 2 && filtered.length === 0 && !loading}
       <p class="hint">No se encontraron jugadores.</p>
+    {:else if search && search.trim().length < 2}
+      <p class="hint">Escribí al menos dos letras.</p>
     {/if}
   </div>
 

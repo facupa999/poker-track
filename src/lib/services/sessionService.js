@@ -8,6 +8,7 @@ import {
   where,
   orderBy,
   onSnapshot,
+  limit,
 } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 
@@ -28,6 +29,12 @@ export async function addPlayersToSession({ sessionId, players }) {
 export async function transferSessionAdmin({ sessionId, newAdminId }) {
   const transfer = httpsCallable(functions, 'transferSessionAdmin')
   const result = await transfer({ sessionId, newAdminId })
+  return result.data
+}
+
+export async function setSessionStage({ sessionId, stage }) {
+  const updateStage = httpsCallable(functions, 'setSessionStage')
+  const result = await updateStage({ sessionId, stage })
   return result.data
 }
 
@@ -62,7 +69,7 @@ function historyQuery(userId) {
     col,
     where('playerIds', 'array-contains', userId),
     where('status', '==', 'closed'),
-    orderBy('createdAt', 'desc')
+    orderBy('closedAt', 'desc')
   )
 }
 
@@ -82,9 +89,9 @@ export function listenActiveSessions(userId, callback, onError) {
   )
 }
 
-export function listenHistory(userId, callback, onError) {
+export function listenHistory(userId, callback, onError, resultLimit = 25) {
   return onSnapshot(
-    historyQuery(userId),
+    query(historyQuery(userId), limit(resultLimit + 1)),
     (snap) => callback(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
     onError
   )

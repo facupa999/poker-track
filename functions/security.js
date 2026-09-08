@@ -16,6 +16,8 @@ export const RATE_LIMITS = Object.freeze({
   reactivatePlayer: { limit: 30, windowMs: 60 * 60 * 1000 },
   replaceCashouts: { limit: 30, windowMs: 60 * 60 * 1000 },
   finalizeSession: { limit: 10, windowMs: 60 * 60 * 1000 },
+  setSessionStage: { limit: 30, windowMs: 60 * 60 * 1000 },
+  setSettlementStatus: { limit: 120, windowMs: 60 * 60 * 1000 },
 })
 
 export function stableDocumentId(...parts) {

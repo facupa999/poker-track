@@ -1,6 +1,7 @@
 <script>
+  import { tick } from 'svelte'
   import { push } from 'svelte-spa-router'
-  import { addPlayersToSession, listenSession, transferSessionAdmin } from '../lib/services/sessionService.js'
+  import { addPlayersToSession, listenSession, setSessionStage, transferSessionAdmin } from '../lib/services/sessionService.js'
   import { listenBuyins } from '../lib/services/buyinService.js'
   import { listenCashouts } from '../lib/services/cashoutService.js'
   import { calculateTransfers, finalizeSession, listenSettlements } from '../lib/services/settlementService.js'
@@ -13,8 +14,13 @@
   import PlayerSelector from '../components/PlayerSelector.svelte'
   import Modal from '../components/Modal.svelte'
   import EarlyExitPanel from '../components/EarlyExitPanel.svelte'
+  import PendingActions from '../components/PendingActions.svelte'
+  import ClosingProgress from '../components/ClosingProgress.svelte'
+  import ActivityTimeline from '../components/ActivityTimeline.svelte'
   import { sessionToCSV, downloadCSV } from '../lib/utils/csv.js'
   import { emptySessionReadiness, isSessionReady } from '../lib/utils/sessionReadiness.js'
+  import { userFacingError } from '../lib/utils/errors.js'
+  import { calculateAverageEntry } from '../lib/utils/playerTotals.js'
 
   let { params } = $props()
   let session = $state(null)
@@ -27,7 +33,10 @@
   let loadError = $state('')
   let retryVersion = $state(0)
   let online = $state(navigator.onLine)
-  let phase = $state('active')
+  let stageChanging = $state(false)
+  let stageError = $state('')
+  let showFinalizeConfirm = $state(false)
+  let showReopenConfirm = $state(false)
   let finalizing = $state(false)
   let finalizeError = $state('')
   let showAddPlayers = $state(false)
@@ -38,10 +47,13 @@
   let newAdminId = $state('')
   let transferringAdmin = $state(false)
   let transferAdminError = $state('')
+  let confirmingTransfer = $state(false)
   let showEarlyExits = $state(false)
   let showAdminTools = $state(false)
+  let selectedBuyinPlayer = $state('')
 
   let loading = $derived(!isSessionReady(readiness))
+  let phase = $derived(session?.status === 'closed' ? 'settlement' : (session?.stage || 'active'))
   let isAdmin = $derived(session && auth.currentUser && (session.adminId || session.createdBy) === auth.currentUser.uid)
   let isParticipant = $derived(session && auth.currentUser &&
     session.players.some((player) => player.userId === auth.currentUser.uid))
@@ -59,6 +71,10 @@
   let earlyCashoutTotal = $derived(earlyExits
     .filter((exit) => exit.status === 'confirmed')
     .reduce((sum, exit) => sum + exit.cashoutAmount, 0))
+  let averageEntry = $derived(calculateAverageEntry((session?.players || []).map((player) =>
+    buyins.filter((buyin) => buyin.status === 'confirmed'
+      && buyin.playerId === (player.userId || player.playerId || player.displayName))
+      .reduce((sum, buyin) => sum + buyin.amount, 0))))
   let calculatedTransfers = $derived(calculateTransfers(session?.players || [], buyins, cashouts, earlyExits, advancePayments))
   let transfers = $derived(session?.status === 'closed' && settlements.length > 0
     ? settlements.map((settlement) => ({
@@ -71,9 +87,15 @@
     : calculatedTransfers)
   let transfersWithStatus = $derived(transfers.map((transfer) => ({
     ...transfer,
+    fromName: playerLabel(session?.players.find((player) => (player.userId || player.playerId || player.displayName) === transfer.from)),
+    toName: playerLabel(session?.players.find((player) => (player.userId || player.playerId || player.displayName) === transfer.to)),
     id: settlements.find((settlement) => settlement.fromPlayerId === transfer.from && settlement.toPlayerId === transfer.to)?.id || '',
     status: settlements.find((settlement) => settlement.fromPlayerId === transfer.from && settlement.toPlayerId === transfer.to)?.status || 'pending',
   })))
+
+  function playerLabel(player) {
+    return player ? `Lugar ${player.seatNumber || '—'} · ${player.displayName}` : 'Jugador'
+  }
 
   $effect(() => {
     const handleOnline = () => online = true
@@ -95,44 +117,54 @@
     settlements = []
     earlyExits = []
     advancePayments = []
-    phase = 'active'
     loadError = ''
     readiness = emptySessionReadiness()
+    selectedBuyinPlayer = ''
 
     const fail = (source) => (cause) => {
       readiness = { ...readiness, [source]: false }
       loadError = cause?.code === 'permission-denied'
-        ? 'No tenés permiso para ver esta partida.'
+        ? 'La partida no existe o no tenés permiso para verla.'
         : 'No se pudieron cargar todos los datos de la partida.'
     }
-    const unsubscribers = [
-      listenSession(sessionId, (data) => {
-        session = data
-        if (data?.status === 'closed') phase = 'settlement'
-        readiness = { ...readiness, session: true }
-      }, fail('session')),
-      listenBuyins(sessionId, (data) => {
-        buyins = data
-        readiness = { ...readiness, buyins: true }
-      }, fail('buyins')),
-      listenCashouts(sessionId, (data) => {
-        cashouts = data
-        readiness = { ...readiness, cashouts: true }
-      }, fail('cashouts')),
-      listenSettlements(sessionId, (data) => {
-        settlements = data
-        readiness = { ...readiness, settlements: true }
-      }, fail('settlements')),
-      listenEarlyExits(sessionId, (data) => {
-        earlyExits = data
-        readiness = { ...readiness, earlyExits: true }
-      }, fail('earlyExits')),
-      listenAdvancePayments(sessionId, (data) => {
-        advancePayments = data
-        readiness = { ...readiness, advancePayments: true }
-      }, fail('advancePayments')),
-    ]
-    return () => unsubscribers.forEach((unsubscribe) => unsubscribe())
+    const childUnsubscribers = []
+    let childListenersStarted = false
+    const sessionUnsubscribe = listenSession(sessionId, (data) => {
+      session = data
+      readiness = { ...readiness, session: true }
+      if (!data) {
+        readiness = Object.fromEntries(Object.keys(readiness).map((key) => [key, true]))
+        return
+      }
+      if (childListenersStarted) return
+      childListenersStarted = true
+      childUnsubscribers.push(
+        listenBuyins(sessionId, (items) => {
+          buyins = items
+          readiness = { ...readiness, buyins: true }
+        }, fail('buyins')),
+        listenCashouts(sessionId, (items) => {
+          cashouts = items
+          readiness = { ...readiness, cashouts: true }
+        }, fail('cashouts')),
+        listenSettlements(sessionId, (items) => {
+          settlements = items
+          readiness = { ...readiness, settlements: true }
+        }, fail('settlements')),
+        listenEarlyExits(sessionId, (items) => {
+          earlyExits = items
+          readiness = { ...readiness, earlyExits: true }
+        }, fail('earlyExits')),
+        listenAdvancePayments(sessionId, (items) => {
+          advancePayments = items
+          readiness = { ...readiness, advancePayments: true }
+        }, fail('advancePayments')),
+      )
+    }, fail('session'))
+    return () => {
+      sessionUnsubscribe()
+      childUnsubscribers.forEach((unsubscribe) => unsubscribe())
+    }
   })
 
   function handleExport() {
@@ -147,16 +179,41 @@
     try {
       await finalizeSession(params.id)
     } catch (error) {
-      finalizeError = error.message || 'No se pudo cerrar la sesión'
+      finalizeError = userFacingError(error, 'No se pudo cerrar la sesión')
     } finally {
       finalizing = false
     }
+  }
+
+  async function changeStage(stage) {
+    if (!session || !online || stageChanging) return
+    stageChanging = true
+    stageError = ''
+    try {
+      await setSessionStage({ sessionId: session.id, stage })
+      showReopenConfirm = false
+    } catch (cause) {
+      stageError = userFacingError(cause, 'No se pudo cambiar la etapa de la partida')
+    } finally {
+      stageChanging = false
+    }
+  }
+
+  function requestFinalize() {
+    finalizeError = ''
+    showFinalizeConfirm = true
+  }
+
+  async function confirmFinalize() {
+    showFinalizeConfirm = false
+    await handleFinalize()
   }
 
   function canClose() {
     return online
       && !buyins.some((buyin) => buyin.status === 'pending')
       && !earlyExits.some((exit) => exit.status === 'pending')
+      && !advancePayments.some((payment) => payment.status === 'pending')
   }
 
   function canFinalize() {
@@ -172,7 +229,7 @@
       latePlayers = []
       showAddPlayers = false
     } catch (error) {
-      addPlayersError = error.message || 'No se pudieron agregar los jugadores'
+      addPlayersError = userFacingError(error, 'No se pudieron agregar los jugadores')
     } finally {
       addingPlayers = false
     }
@@ -185,9 +242,10 @@
     try {
       await transferSessionAdmin({ sessionId: session.id, newAdminId })
       showTransferAdmin = false
+      confirmingTransfer = false
       newAdminId = ''
     } catch (error) {
-      transferAdminError = error.message || 'No se pudo transferir la administración'
+      transferAdminError = userFacingError(error, 'No se pudo transferir la administración')
     } finally {
       transferringAdmin = false
     }
@@ -195,6 +253,13 @@
 
   function scrollToSection(id) {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+
+  async function startBuyin(player) {
+    selectedBuyinPlayer = player.userId || player.playerId || player.displayName
+    await tick()
+    scrollToSection('buyin-section')
+    document.querySelector('#buyin-section .quick-amount, #buyin-amount')?.focus({ preventScroll: true })
   }
 </script>
 
@@ -206,12 +271,13 @@
       {#if session?.location}<span>{session.location}</span>{/if}
     </div>
     {#if isAdmin}<span class="admin-badge">admin</span>{/if}
-    {#if phase === 'settlement'}<span class="phase-badge">liquidación</span>{/if}
+    {#if phase !== 'active'}<span class="phase-badge">{phase === 'cashout' ? 'cash-outs' : 'liquidación'}</span>{/if}
     <button class="export-btn" onclick={handleExport} disabled={loading}>CSV</button>
   </header>
 
   <main>
     {#if !online}<p class="offline" role="status">Estás sin conexión. Los cambios están deshabilitados hasta reconectar.</p>{/if}
+    {#if stageError}<p class="warning" role="alert">{stageError}</p>{/if}
     {#if loadError}
       <div class="error" role="alert">
         <p>{loadError}</p>
@@ -224,12 +290,59 @@
     {:else if !isParticipant && !isAdmin}
       <p class="status">No participás de esta partida</p>
     {:else}
+      {#if isAdmin && session.status === 'active' && phase === 'active'}
+        <PendingActions {buyins} {earlyExits} {advancePayments} players={session.players} disabled={!online || stageChanging} />
+      {/if}
+      {#if phase === 'settlement'}
+        <ClosingProgress step={3} complete={session.status === 'closed'} />
+        {#if session.status === 'active'}<p class="closing-hint">Los montos están revisados. Comprobá las transferencias y cerrá la partida para habilitar el registro de pagos.</p>{/if}
+        <TransferList
+          transfers={transfersWithStatus}
+          currentUserId={auth.currentUser.uid}
+          {isAdmin}
+          disabled={!online}
+          preliminary={session.status !== 'closed'}
+          sessionName={session.name}
+        />
+        {#if isAdmin && session.status === 'active'}
+          {#if finalizeError}<p class="warning" role="alert">{finalizeError}</p>{/if}
+          {#if advancePayments.some((payment) => payment.status === 'pending')}
+            <p class="warning">Confirmá o cancelá los pagos anticipados pendientes antes de cerrar.</p>
+          {/if}
+          <div class="actions">
+            <button class="secondary" onclick={() => changeStage('cashout')} disabled={finalizing || stageChanging}>Editar cash-outs</button>
+            <button class="close-btn" onclick={requestFinalize} disabled={finalizing || !canFinalize()}>
+              {finalizing ? 'Cerrando...' : 'Cerrar sesión'}
+            </button>
+          </div>
+        {/if}
+      {:else if phase === 'cashout' && !isAdmin}
+        <ClosingProgress step={1} />
+      {/if}
+      {#if !isAdmin && phase !== 'active' && session.status === 'active'}
+        <p class="offline" role="status">El admin está cerrando la partida. Las nuevas compras y salidas están pausadas.</p>
+      {/if}
+      {#if isAdmin && phase === 'cashout'}
+        <div id="cashout-section">
+          <CashoutForm
+            sessionId={session.id}
+            players={activePlayers}
+            {cashouts}
+            expectedTotal={confirmedTotal - earlyCashoutTotal}
+            disabled={!online || stageChanging}
+            onDone={() => {}}
+          />
+        </div>
+        <button class="secondary" onclick={() => showReopenConfirm = true} disabled={stageChanging}>Cancelar cierre</button>
+      {/if}
       <PlayerTable
         players={session.players}
         {buyins}
         currentUserId={auth.currentUser.uid}
         {isAdmin}
-        disabled={!online}
+        disabled={!online || phase !== 'active' || session.status !== 'active'}
+        pendingInPanel={isAdmin && phase === 'active'}
+        onBuyin={phase === 'active' && session.status === 'active' ? startBuyin : undefined}
       />
 
       <section class="collapsible-section">
@@ -249,7 +362,8 @@
             {advancePayments}
             currentUserId={auth.currentUser.uid}
             {isAdmin}
-            disabled={!online || session.status !== 'active'}
+            pendingInPanel={isAdmin && phase === 'active'}
+            disabled={!online || phase !== 'active' || session.status !== 'active'}
           />
         </div>
       </section>
@@ -277,6 +391,7 @@
                 onclick={() => {
                   newAdminId = adminCandidates[0]?.userId || ''
                   transferAdminError = ''
+                  confirmingTransfer = false
                   showTransferAdmin = true
                 }}
               >Cambiar admin</button>
@@ -293,6 +408,8 @@
             players={activePlayers}
             {isAdmin}
             {pendingPlayerIds}
+            {averageEntry}
+            bind:selectedPlayer={selectedBuyinPlayer}
             hasPending={buyins.some((buyin) => buyin.playerId === currentPlayer?.userId && buyin.status === 'pending')}
             disabled={!online}
             onAdded={() => {}}
@@ -308,47 +425,17 @@
             {#if earlyExits.some((exit) => exit.status === 'pending')}
               <p class="warning">Hay salidas pendientes de confirmar</p>
             {/if}
-            <button class="close-btn" onclick={() => phase = 'cashout'} disabled={!canClose()}>
-              Finalizar sesión
+            {#if advancePayments.some((payment) => payment.status === 'pending')}
+              <p class="warning">Hay pagos anticipados pendientes de resolver</p>
+            {/if}
+            <button class="close-btn" onclick={() => changeStage('cashout')} disabled={!canClose() || stageChanging}>
+              {stageChanging ? 'Preparando cierre...' : 'Finalizar sesión'}
             </button>
           {/if}
         </div>
       {/if}
 
-      {#if isAdmin && phase === 'cashout'}
-        <div id="cashout-section">
-          <CashoutForm
-            sessionId={session.id}
-            players={activePlayers}
-            {cashouts}
-            expectedTotal={confirmedTotal - earlyCashoutTotal}
-            disabled={!online}
-            onDone={() => phase = 'settlement'}
-          />
-        </div>
-        <button class="secondary" onclick={() => phase = 'active'}>Cancelar</button>
-      {/if}
-
-      {#if phase === 'settlement'}
-        <TransferList
-          transfers={transfersWithStatus}
-          currentUserId={auth.currentUser.uid}
-          {isAdmin}
-          disabled={!online}
-        />
-        {#if isAdmin && session.status === 'active'}
-          {#if finalizeError}<p class="warning" role="alert">{finalizeError}</p>{/if}
-          {#if advancePayments.some((payment) => payment.status === 'pending')}
-            <p class="warning">Confirmá o cancelá los pagos anticipados pendientes antes de cerrar.</p>
-          {/if}
-          <div class="actions">
-            <button class="secondary" onclick={() => phase = 'cashout'} disabled={finalizing}>Editar cash-outs</button>
-            <button class="close-btn" onclick={handleFinalize} disabled={finalizing || !canFinalize()}>
-              {finalizing ? 'Cerrando...' : 'Cerrar sesión'}
-            </button>
-          </div>
-        {/if}
-      {/if}
+      <ActivityTimeline {session} {buyins} {cashouts} {earlyExits} {advancePayments} {settlements} />
     {/if}
   </main>
 
@@ -363,14 +450,14 @@
           <button class="mobile-primary" onclick={() => scrollToSection('buyin-section')}>Nueva compra</button>
         {/if}
         {#if isAdmin}
-          <button class="mobile-accent" onclick={() => phase = 'cashout'} disabled={!canClose()}>Finalizar</button>
+          <button class="mobile-accent" onclick={() => changeStage('cashout')} disabled={!canClose() || stageChanging}>{stageChanging ? 'Preparando...' : 'Finalizar'}</button>
         {/if}
       {:else if phase === 'cashout' && isAdmin}
-        <button class="mobile-secondary" onclick={() => phase = 'active'}>Volver</button>
-        <button class="mobile-primary" onclick={() => scrollToSection('cashout-section')}>Completar cash-outs</button>
+        <button class="mobile-secondary" onclick={() => showReopenConfirm = true} disabled={stageChanging}>Cancelar cierre</button>
+        <button class="mobile-primary" onclick={() => scrollToSection('cashout-section')}>Ver cierre</button>
       {:else if phase === 'settlement' && isAdmin && session.status === 'active'}
-        <button class="mobile-secondary" onclick={() => phase = 'cashout'} disabled={finalizing}>Editar</button>
-        <button class="mobile-accent" onclick={handleFinalize} disabled={finalizing || !canFinalize()}>
+        <button class="mobile-secondary" onclick={() => changeStage('cashout')} disabled={finalizing || stageChanging}>Editar</button>
+        <button class="mobile-accent" onclick={requestFinalize} disabled={finalizing || !canFinalize()}>
           {finalizing ? 'Cerrando...' : 'Cerrar sesión'}
         </button>
       {/if}
@@ -392,21 +479,50 @@
   </Modal>
 {/if}
 
+{#if showFinalizeConfirm}
+  <Modal title="Confirmar cierre definitivo" onClose={() => showFinalizeConfirm = false} closeDisabled={finalizing}>
+    <p class="modal-copy">Se cerrará la partida con un pozo de ${confirmedTotal.toLocaleString()} y {transfersWithStatus.length} transferencia{transfersWithStatus.length === 1 ? '' : 's'}. Después no se podrán modificar compras, salidas ni cash-outs.</p>
+    <div class="modal-actions">
+      <button class="secondary" onclick={() => showFinalizeConfirm = false} disabled={finalizing}>Volver</button>
+      <button class="close-btn" onclick={confirmFinalize} disabled={finalizing || !online}>Confirmar cierre</button>
+    </div>
+  </Modal>
+{/if}
+
+{#if showReopenConfirm}
+  <Modal title="Cancelar el cierre" onClose={() => showReopenConfirm = false} closeDisabled={stageChanging}>
+    <p class="modal-copy">La partida volverá a admitir compras y salidas. Los cash-outs guardados se descartarán para evitar usar importes desactualizados.</p>
+    <div class="modal-actions">
+      <button class="secondary" onclick={() => showReopenConfirm = false} disabled={stageChanging}>Seguir cerrando</button>
+      <button class="confirm-add" onclick={() => changeStage('active')} disabled={stageChanging || !online}>{stageChanging ? 'Volviendo...' : 'Volver a la partida'}</button>
+    </div>
+  </Modal>
+{/if}
+
 {#if showTransferAdmin}
   <Modal title="Cambiar admin" onClose={() => showTransferAdmin = false} closeDisabled={transferringAdmin}>
-    <p class="modal-copy">El jugador elegido obtiene el rol inmediatamente.</p>
-    <label for="new-admin">Nuevo admin</label>
-    <select id="new-admin" bind:value={newAdminId} disabled={transferringAdmin}>
-      {#each adminCandidates as player}
-        <option value={player.userId}>{player.displayName}</option>
-      {/each}
-    </select>
+    {#if confirmingTransfer}
+      {@const candidate = adminCandidates.find((player) => player.userId === newAdminId)}
+      <p class="modal-copy">Vas a transferir la administración a <strong>{playerLabel(candidate)}</strong>. Perderás inmediatamente las herramientas de admin.</p>
+    {:else}
+      <p class="modal-copy">Elegí un jugador registrado y activo.</p>
+      <label for="new-admin">Nuevo admin</label>
+      <select id="new-admin" bind:value={newAdminId} disabled={transferringAdmin}>
+        {#each adminCandidates as player}
+          <option value={player.userId}>{playerLabel(player)}</option>
+        {/each}
+      </select>
+    {/if}
     {#if transferAdminError}<p class="error-inline" role="alert">{transferAdminError}</p>{/if}
     <div class="modal-actions">
-      <button class="secondary" onclick={() => showTransferAdmin = false} disabled={transferringAdmin}>Cancelar</button>
-      <button class="confirm-add" onclick={handleTransferAdmin} disabled={!newAdminId || transferringAdmin || !online}>
-        {transferringAdmin ? 'Transfiriendo...' : 'Transferir rol'}
-      </button>
+      <button class="secondary" onclick={() => { if (confirmingTransfer) confirmingTransfer = false; else showTransferAdmin = false }} disabled={transferringAdmin}>{confirmingTransfer ? 'Volver' : 'Cancelar'}</button>
+      {#if confirmingTransfer}
+        <button class="confirm-add" onclick={handleTransferAdmin} disabled={!newAdminId || transferringAdmin || !online}>
+          {transferringAdmin ? 'Transfiriendo...' : 'Confirmar transferencia'}
+        </button>
+      {:else}
+        <button class="confirm-add" onclick={() => confirmingTransfer = true} disabled={!newAdminId || !online}>Continuar</button>
+      {/if}
     </div>
   </Modal>
 {/if}
@@ -431,6 +547,8 @@
   .offline { margin: 0; padding: 0.6rem; border-radius: var(--radius-sm); color: var(--warning-text); background: var(--warning-bg); text-align: center; font-size: 0.85rem; }
   .actions { display: flex; flex-direction: column; gap: 0.5rem; }
   .warning { font-size: 0.85rem; color: var(--warning-text); text-align: center; background: var(--warning-bg); padding: 0.5rem; border-radius: var(--radius-sm); }
+  .closing-hint { margin: 0; padding: 0.75rem; color: var(--text-secondary); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 0.85rem; }
+  #cashout-section { display: flex; flex-direction: column; gap: 0.9rem; }
   .close-btn { min-height: 48px; padding: 0.75rem; background: var(--accent); color: white; border: none; border-radius: var(--radius-sm); font-size: 1rem; font-weight: 700; box-shadow: 0 7px 18px color-mix(in srgb, var(--accent) 22%, transparent); }
   .close-btn:hover { background: var(--accent-hover); }
   .secondary { min-height: 46px; padding: 0.6rem; background: var(--surface-alt); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 0.95rem; }

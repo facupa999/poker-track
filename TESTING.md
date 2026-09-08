@@ -45,6 +45,22 @@
 
 ## Cierre, liquidación y permisos
 
+### Pendientes, compras rápidas y cierre guiado
+
+- Como admin, comprobar que compras, salidas y pagos anticipados pendientes aparecen juntos al inicio de la partida. Confirmar y rechazar desde ese panel; el contador debe actualizarse y el cierre habilitarse solo cuando no quedan pendientes.
+- Como jugador, comprobar que no aparece el panel administrativo y que se mantienen los permisos de las solicitudes propias y de recepción de pagos.
+- Usar **Agregar compra** en la tarjeta de un jugador activo: el formulario debe tener ese jugador seleccionado. Un jugador retirado no debe tener esa acción; uno con una compra pendiente debe tenerla deshabilitada.
+- Con promedio de $4.000, ofrecer solo $4.000; con $7.000, ofrecer $4.000 y $6.000; con $8.000, incluir también $8.000. Excluir jugadores sin compras confirmadas del promedio y no incluir compras pendientes.
+- Con promedio real de $5.999,67, no ofrecer $6.000. Con promedio inferior a $4.000, explicar que solo está disponible la carga manual.
+- Seleccionar $6.000 y bajar el promedio desde otra pestaña: el envío rápido debe bloquearse hasta elegir otro monto o editarlo manualmente. Un monto manual mayor al promedio debe seguir permitido dentro de los límites existentes.
+- Completar fichas finales, incluido cero, y continuar a **Revisar diferencias**. Volver a editar debe conservar los montos. Revisar tanto un balance exacto como diferencias repartidas entre todos o asignadas a un jugador; los importes finales deben verse antes de guardar.
+- Verificar los tres pasos del cierre en escritorio y móvil. En liquidación preliminar, mostrar la advertencia de esperar el cierre y no habilitar **Marcar pagado**.
+- Al cerrar, mostrar los pagos y cobros propios antes del detalle de la mesa. Marcar un pago, deshacerlo localmente y deshacerlo desde otra pestaña: el saldo personal debe reflejar siempre el estado compartido.
+- Copiar importe y resumen; comprobar que **Mis pagos y cobros** excluye operaciones de terceros y **Toda la mesa** incluye todas. El resumen debe distinguir pendientes, pagados y liquidación preliminar. El botón de WhatsApp debe abrir un borrador para que el usuario elija el destinatario y envíe.
+- Comprobar en móvil que no haya desbordamiento horizontal, que los botones sean accesibles y que la barra inferior no tape el formulario.
+
+### Regresiones del cierre
+
 - No permitir pasar a cash-outs mientras exista una solicitud pendiente.
 - Como jugador, solicitar una salida indicando las fichas; hasta que el admin confirme, bloquear sólo las compras de ese jugador.
 - Confirmar salidas con ganancia, pérdida, empate y cero fichas; mostrar el resultado correcto y sumar sus fichas al balance del pozo.
@@ -77,6 +93,19 @@
 - `npm.cmd run test:rules` inicia Firestore Emulator y prueba los permisos críticos.
 - `npm.cmd run check:project` valida configuración, sintaxis, manifiesto y service worker.
 - `npm.cmd run build` valida la compilación de producción.
+- `npm.cmd run test:rules` también ejecuta operaciones reales contra Firestore Emulator para validar cronología atómica, permisos de pagos, concurrencia, correcciones y cierres.
+
+## Historial, estadísticas y cronología
+
+- Verificar que el resultado de cada partida sea igual en Historial y Estadísticas, incluyendo compras anuladas, salidas corregidas y jugadores reactivados. Los pagos anticipados y transferencias no deben contarse como ganancias nuevas.
+- Filtrar una partida anterior a las primeras 25 filas: debe aparecer sin cargar páginas manualmente. Probar fechas inclusivas, cierres después de medianoche UTC pero dentro del día anterior en Argentina, lugares sin nombre y fechas invertidas.
+- Comparar la curva acumulada con la suma cronológica del detalle filtrado. Probar períodos con pérdidas, empate, una sola partida y ningún resultado. Explorar el gráfico con teclado y en móvil.
+- Abrir el registro de movimientos como miembro y verificar actualizaciones en vivo, filtros por tipo y búsqueda por persona o motivo. Cerrar el desplegable debe cancelar su suscripción.
+- Confirmar, corregir, rechazar y anular compras/salidas/pagos. Cada acción debe conservar su propio autor y fecha de servidor. Las correcciones de fichas y receptor deben mostrar los cambios y el motivo opcional ingresado.
+- Marcar un pago, deshacer y volver a marcar: deben quedar los tres eventos. Dos solicitudes concurrentes para el mismo estado no deben duplicar eventos. Un usuario sin permisos no debe modificar ni el pago ni el registro.
+- Intentar crear, modificar o eliminar un evento desde el cliente, incluso como admin: debe rechazarse. Un usuario externo no puede leer el registro.
+- En partidas antiguas, los datos faltantes deben aparecer como autor o fecha no registrados. No inferir quién confirmó una compra a partir del admin actual.
+- Verificar la entrega conjunta de Functions, Firestore Rules y Hosting y recargar clientes antiguos antes de probar pagos.
 
 ## Migración de datos activos
 
