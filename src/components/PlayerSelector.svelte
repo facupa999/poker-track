@@ -1,11 +1,9 @@
 <script>
   import { searchPlayers } from '../lib/services/playerService.js'
 
-  let { selectedPlayers = $bindable([]), excludedPlayers = [] } = $props()
+  let { selectedPlayers = $bindable([]), excludedPlayers = [], organizerName = '', search = $bindable(''), guestName = $bindable('') } = $props()
 
   let registered = $state([])
-  let search = $state('')
-  let guestName = $state('')
   let loading = $state(false)
   let loadError = $state('')
 
@@ -92,8 +90,11 @@
     <p class="error" role="alert">{loadError}</p>
   {/if}
 
-  {#if selectedPlayers.length > 0}
+  {#if organizerName || selectedPlayers.length > 0}
     <ul class="selected">
+      {#if organizerName}
+        <li class="organizer"><span>{organizerName}</span><span class="badge">Vos · Administrador</span></li>
+      {/if}
       {#each selectedPlayers as player, i}
         <li>
           <span>{selectedLabel(player, i)}</span>
@@ -137,6 +138,9 @@
   .selector { display: flex; flex-direction: column; gap: 1rem; }
   .selected { list-style: none; display: flex; flex-direction: column; gap: 0.5rem; }
   .selected li { display: flex; align-items: center; gap: 0.5rem; padding: 0.65rem 0.75rem; background: var(--surface-alt); border-radius: var(--radius-sm); border: 1px solid var(--border); }
+  .selected li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .organizer { flex-wrap: wrap; }
+  .organizer .badge { color: var(--link); font-weight: 700; }
   .badge { font-size: 0.75rem; color: var(--text-secondary); background: var(--surface-alt); padding: 0.15rem 0.4rem; border-radius: 4px; }
   .remove { margin-left: auto; background: none; border: none; color: var(--danger); font-size: 1.1rem; cursor: pointer; }
   .add-registered { position: relative; display: flex; flex-direction: column; gap: 0.35rem; }

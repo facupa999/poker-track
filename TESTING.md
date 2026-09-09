@@ -9,6 +9,9 @@
 
 ## Sesiones y dashboard
 
+- En **Nueva partida**, mostrar al creador como **Vos · Administrador**, sin duplicarlo ni permitir quitarlo. Con un invitado, el resumen debe indicar 2 jugadores, entrada de $4.000 y pozo de $8.000; quitarlo debe volver a 1 jugador y deshabilitar la creación.
+- Completar lugar, seleccionar jugadores y dejar un nombre de invitado a medio escribir. Cerrar con el botón, Escape o el fondo y reabrir: conservar todos esos datos mientras se permanezca en el dashboard. Un error de creación debe conservar el borrador; una creación exitosa debe limpiarlo.
+- Verificar el resumen y los botones en móvil sin desbordamiento horizontal. Durante el envío, bloquear la edición y el cierre del formulario.
 - Crear una sesión sin completar el lugar: el nombre debe ser la fecha y hora de inicio y no debe mostrarse ubicación.
 - Crear otra sesión completando el nombre del anfitrión: debe mostrarse como `Casa de X` en dashboard, detalle, historial y estadísticas.
 - Crear una sesión sin seleccionarse: el creador debe aparecer automáticamente como jugador y admin.

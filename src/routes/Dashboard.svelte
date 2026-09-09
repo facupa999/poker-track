@@ -8,6 +8,7 @@
   import Modal from '../components/Modal.svelte'
   import MobileNav from '../components/MobileNav.svelte'
   import { toggleTheme, getTheme } from '../lib/theme.js'
+  import { INITIAL_BUYIN_AMOUNT } from '../../functions/constants.js'
 
   let dark = $state(getTheme() === 'dark')
   let sessions = $state([])
@@ -18,6 +19,8 @@
   let showModal = $state(false)
   let hostName = $state('')
   let selectedPlayers = $state([])
+  let playerSearch = $state('')
+  let guestName = $state('')
   let creating = $state(false)
   let createError = $state('')
   let showMenu = $state(false)
@@ -25,6 +28,9 @@
   let notificationsReady = $state(notificationsAreReady(auth.currentUser?.uid))
 
   let excludedPlayers = $derived(auth.currentUser ? [{ userId: auth.currentUser.uid }] : [])
+  let playerCount = $derived(selectedPlayers.length + 1)
+  let initialPot = $derived(playerCount * INITIAL_BUYIN_AMOUNT)
+  const money = (amount) => `$${amount.toLocaleString('es-AR')}`
 
   $effect(() => {
     loading = true
@@ -52,14 +58,12 @@
   }
 
   function openCreateModal() {
-    hostName = ''
-    selectedPlayers = []
     createError = ''
     showModal = true
   }
 
   async function handleCreate() {
-    if (selectedPlayers.length === 0) return
+    if (creating || selectedPlayers.length === 0) return
     creating = true
     createError = ''
     try {
@@ -70,6 +74,8 @@
       showModal = false
       hostName = ''
       selectedPlayers = []
+      playerSearch = ''
+      guestName = ''
       push(`/session/${id}`)
     } catch (cause) {
       createError = userFacingError(cause, 'No se pudo crear la partida')
@@ -176,17 +182,29 @@
 
 {#if showModal}
   <Modal title="Nueva partida" onClose={() => showModal = false} closeDisabled={creating}>
+    <fieldset class="creation-fields" disabled={creating}>
     <p class="creation-note">El nombre será la fecha y hora de inicio. El lugar es opcional.</p>
     <label for="host-name">Lugar</label>
     <div class="location-input">
       <span>Casa de</span>
       <input id="host-name" type="text" bind:value={hostName} maxlength="80" placeholder="Nombre (opcional)" />
     </div>
-    <p class="creation-note">Al crearla se sortean los lugares y se carga automáticamente la entrada base a cada jugador.</p>
-    <PlayerSelector bind:selectedPlayers excludedPlayers={excludedPlayers} />
+    <PlayerSelector bind:selectedPlayers bind:search={playerSearch} bind:guestName organizerName={auth.currentUser?.displayName || 'Jugador'} excludedPlayers={excludedPlayers} />
+    <section class="creation-summary" aria-labelledby="creation-summary-title">
+      <h3 id="creation-summary-title">Resumen de la partida</h3>
+      <dl aria-live="polite">
+        <div><dt>Jugadores, incluyéndote</dt><dd>{playerCount}</dd></div>
+        <div><dt>Entrada por persona</dt><dd>{money(INITIAL_BUYIN_AMOUNT)}</dd></div>
+        <div class="pot-total"><dt>Pozo inicial</dt><dd>{money(initialPot)}</dd></div>
+      </dl>
+      <p class="creation-note">Al crearla se sortean los lugares y se registra una compra confirmada de {money(INITIAL_BUYIN_AMOUNT)} a cada jugador, incluido vos.</p>
+    </section>
+    {#if selectedPlayers.length === 0}<p class="creation-note">Agregá al menos otro jugador para crear la partida.</p>{/if}
+    </fieldset>
     {#if createError}<p class="error-inline" role="alert">{createError}</p>{/if}
+    <p class="draft-note">Podés cerrar y volver a abrir: el borrador se conserva mientras sigas en esta pantalla.</p>
     <div class="modal-actions">
-      <button class="btn-secondary" onclick={() => showModal = false} disabled={creating}>Cancelar</button>
+      <button class="btn-secondary" onclick={() => showModal = false} disabled={creating}>Cerrar y conservar</button>
       <button class="btn-primary" onclick={handleCreate} disabled={selectedPlayers.length === 0 || creating}>
         {creating ? 'Creando...' : 'Crear partida'}
       </button>
@@ -234,7 +252,16 @@
   .location-input span { padding: 0.65rem 0 0.65rem 0.75rem; color: var(--text-secondary); white-space: nowrap; }
   .location-input input { min-width: 0; flex: 1; padding: 0.65rem; border: 0; background: transparent; }
   .creation-note { margin: 0; color: var(--text-secondary); font-size: 0.9rem; }
-  .modal-actions { display: flex; gap: 0.75rem; justify-content: flex-end; }
+  .creation-fields { display: flex; flex-direction: column; gap: 1rem; min-width: 0; padding: 0; margin: 0; border: 0; }
+  .creation-summary { padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-alt); }
+  .creation-summary h3 { margin: 0 0 0.75rem; font-size: 1rem; }
+  .creation-summary dl { margin: 0 0 0.75rem; display: flex; flex-direction: column; gap: 0.5rem; }
+  .creation-summary dl > div { display: flex; justify-content: space-between; gap: 1rem; }
+  .creation-summary dt { color: var(--text-secondary); }
+  .creation-summary dd { margin: 0; font-weight: 750; white-space: nowrap; }
+  .pot-total { padding-top: 0.5rem; border-top: 1px solid var(--border); }
+  .draft-note { margin: 0; color: var(--text-secondary); font-size: 0.8rem; }
+  .modal-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: flex-end; }
   .btn-primary, .btn-secondary { padding: 0.6rem 1.2rem; border-radius: var(--radius-sm); border: none; font-size: 0.95rem; font-weight: 600; }
   .btn-secondary { background: var(--surface-alt); color: var(--text); border: 1px solid var(--border); }
   .btn-primary { background: var(--primary); color: white; }
