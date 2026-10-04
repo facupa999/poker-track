@@ -9,6 +9,7 @@ import { INITIAL_BUYIN_AMOUNT } from './constants.js'
 import {
   MAX_CANCEL_REASON_LENGTH,
   MAX_HOST_NAME_LENGTH,
+  MAX_TRANSACTION_AMOUNT,
   buyinRequestId,
   buyinRequestBlockReason,
   canCreateBuyinForPlayer,
@@ -34,7 +35,7 @@ import {
   potContributionDelta,
   stableDocumentId,
 } from './security.js'
-import { calculateTransfers } from './settlement.js'
+import { calculateTransfers, settlementValidationError } from './settlement.js'
 import { recordActivity, activityPlayer, canUpdateSettlement } from './activity.js'
 
 initializeApp()
@@ -1141,22 +1142,31 @@ export const finalizeSession = onCall(CALLABLE_OPTIONS, async (request) => {
   const cashoutsQuery = db.collection('cashouts').where('sessionId', '==', sessionId)
   const exitsQuery = db.collection('earlyExits').where('sessionId', '==', sessionId)
   const paymentsQuery = db.collection('advancePayments').where('sessionId', '==', sessionId)
+  const settlementsQuery = db.collection('settlements').where('sessionId', '==', sessionId)
   return db.runTransaction(async (transaction) => {
-    const [sessionSnap, buyinsSnap, cashoutsSnap, exitsSnap, paymentsSnap] = await Promise.all([
-      transaction.get(sessionRef),
-      transaction.get(buyinsQuery),
-      transaction.get(cashoutsQuery),
-      transaction.get(exitsQuery),
-      transaction.get(paymentsQuery),
-    ])
+    const sessionSnap = await transaction.get(sessionRef)
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
     assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede cerrar la partida')
+    if (session.status === 'closed') {
+      const settlementsSnap = await transaction.get(settlementsQuery)
+      const transfers = settlementsSnap.docs.map((item) => {
+        const settlement = item.data()
+        return { from: settlement.fromPlayerId, to: settlement.toPlayerId, amount: settlement.amount }
+      }).sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to))
+      return { transfers, alreadyClosed: true }
+    }
     if (!isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
     if (sessionStage(session) !== 'settlement') {
       throw new HttpsError('failed-precondition', 'Completá los cash-outs antes de cerrar la partida')
     }
 
+    const [buyinsSnap, cashoutsSnap, exitsSnap, paymentsSnap] = await Promise.all([
+      transaction.get(buyinsQuery),
+      transaction.get(cashoutsQuery),
+      transaction.get(exitsQuery),
+      transaction.get(paymentsQuery),
+    ])
     const buyins = buyinsSnap.docs.map((item) => item.data())
     const cashouts = cashoutsSnap.docs.map((item) => item.data())
     const earlyExits = exitsSnap.docs.map((item) => item.data())
@@ -1170,12 +1180,9 @@ export const finalizeSession = onCall(CALLABLE_OPTIONS, async (request) => {
     if (advancePayments.some((payment) => payment.status === 'pending')) {
       throw new HttpsError('failed-precondition', 'Hay pagos anticipados pendientes de resolver')
     }
+    const validationError = settlementValidationError(session.players, buyins, cashouts, earlyExits, advancePayments, { maxAmount: MAX_TRANSACTION_AMOUNT })
+    if (validationError) throw new HttpsError('failed-precondition', validationError)
     const confirmedBuyins = buyins.reduce((sum, buyin) => sum + confirmedContribution(buyin), 0)
-    const totalCashouts = cashouts.reduce((sum, cashout) => sum + cashout.amount, 0)
-      + earlyExits.reduce((sum, exit) => sum + (isCurrentExit(exit) ? exit.cashoutAmount : 0), 0)
-    if (confirmedBuyins !== totalCashouts) {
-      throw new HttpsError('failed-precondition', 'El total de cash-outs debe coincidir con el pozo confirmado')
-    }
 
     const transfers = calculateTransfers(session.players, buyins, cashouts, earlyExits, advancePayments)
     for (const transfer of transfers) {
@@ -1192,7 +1199,8 @@ export const finalizeSession = onCall(CALLABLE_OPTIONS, async (request) => {
       status: 'closed',
       closedAt: FieldValue.serverTimestamp(),
       closedBy: request.auth.uid,
-      settlementAlgorithmVersion: 2,
+      settlementAlgorithmVersion: 3,
+      settlementCount: transfers.length,
     })
     recordActivity(transaction, sessionRef, session, request.auth.uid, 'session_closed', { amount: confirmedBuyins, transfers: transfers.length })
     return { transfers }

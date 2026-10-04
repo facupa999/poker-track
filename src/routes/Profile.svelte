@@ -109,6 +109,7 @@
 
   async function handleSave(event) {
     event.preventDefault()
+    if (saving) return
     saving = true
     error = ''
     success = ''
@@ -134,6 +135,7 @@
   }
 
   async function removePhoto() {
+    if (saving) return
     saving = true
     error = ''
     success = ''
@@ -201,9 +203,9 @@
         {#if error}<p class="error" role="alert">{error}</p>{/if}
         {#if success}<p class="success" role="status">{success}</p>{/if}
         <label for="display-name">Nombre visible</label>
-        <input id="display-name" type="text" bind:value={displayName} maxlength="80" required />
+        <input id="display-name" type="text" bind:value={displayName} maxlength="80" disabled={saving} required />
         <label for="photo">Foto opcional</label>
-        <input id="photo" type="file" accept="image/jpeg,image/png,image/webp" onchange={handleFile} />
+        <input id="photo" type="file" accept="image/jpeg,image/png,image/webp" onchange={handleFile} disabled={saving} />
         <p class="hint">JPEG, PNG o WebP; máximo 5 MB. Se descarga con tu sesión y no se publica en perfiles.</p>
         <button type="submit" disabled={saving}>{saving ? 'Guardando...' : 'Guardar cambios'}</button>
         {#if photoURL || hasStoredPhoto}

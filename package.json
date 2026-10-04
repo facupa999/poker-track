@@ -24,7 +24,13 @@
     "vitest": "^4.1.10"
   },
   "dependencies": {
+    "@lucide/svelte": "^1.52.0",
     "firebase": "^11.6.0",
     "svelte-spa-router": "^4.0.1"
+  },
+  "overrides": {
+    "@firebase/firestore": {
+      "@grpc/grpc-js": "~1.13.6"
+    }
   }
 }

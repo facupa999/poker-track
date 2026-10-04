@@ -165,14 +165,19 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 0.75rem;
   }
 
   .name {
+    min-width: 0;
+    flex: 1;
     font-weight: 600;
     font-size: 1rem;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.35rem;
+    overflow-wrap: anywhere;
   }
 
   .badge {
@@ -204,6 +209,7 @@
   }
 
   .total {
+    flex-shrink: 0;
     font-weight: 780;
     font-size: 1.12rem;
     font-variant-numeric: tabular-nums;
@@ -216,13 +222,17 @@
   }
 
   .chip {
+    min-width: 0;
+    max-width: 100%;
     font-size: 0.82rem;
     padding: 0.25rem 0.55rem;
     border-radius: 999px;
     background: var(--chip-bg);
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.2rem;
+    overflow-wrap: anywhere;
   }
 
   .chip.confirmed { background: var(--success-bg); }

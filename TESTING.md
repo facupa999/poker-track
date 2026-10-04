@@ -59,8 +59,12 @@
 - Completar fichas finales, incluido cero, y continuar a **Revisar diferencias**. Volver a editar debe conservar los montos. Revisar tanto un balance exacto como diferencias repartidas entre todos o asignadas a un jugador; los importes finales deben verse antes de guardar.
 - Verificar los tres pasos del cierre en escritorio y móvil. En liquidación preliminar, mostrar la advertencia de esperar el cierre y no habilitar **Marcar pagado**.
 - Al cerrar, mostrar los pagos y cobros propios antes del detalle de la mesa. Marcar un pago, deshacerlo localmente y deshacerlo desde otra pestaña: el saldo personal debe reflejar siempre el estado compartido.
+- Alternar entre **Mis pagos y cobros** y **Toda la mesa**, filtrar pendientes o pagados y comprobar que el progreso y el monto pendiente de toda la mesa se actualicen en vivo. Como receptor, usar **Marcar recibido** y confirmar el cobro.
+- Revisar los resultados por jugador: compras confirmadas, fichas retiradas y ganancia o pérdida. Incluir salidas corregidas y reingresos; los pagos anticipados y finales no deben alterar la ganancia. La suma de resultados debe ser cero.
+- Al recibir el cierre antes que sus transferencias, mostrar la sincronización de la liquidación final y bloquear los pagos y la exportación hasta completar los registros guardados.
 - Copiar importe y resumen; comprobar que **Mis pagos y cobros** excluye operaciones de terceros y **Toda la mesa** incluye todas. El resumen debe distinguir pendientes, pagados y liquidación preliminar. El botón de WhatsApp debe abrir un borrador para que el usuario elija el destinatario y envíe.
 - Comprobar en móvil que no haya desbordamiento horizontal, que los botones sean accesibles y que la barra inferior no tape el formulario.
+- Repetir con nombres de 80 caracteres y motivos largos; los nombres deben envolver y los importes seguir visibles. Durante el guardado de perfil o agregado de jugadores, bloquear la edición. Al abrir un diálogo, Tab y Shift+Tab deben mantener el foco dentro incluso si hay un formulario deshabilitado.
 
 ### Regresiones del cierre
 
@@ -77,7 +81,10 @@
 - Completar cash-outs que sumen exactamente el pozo confirmado, revisar transferencias y cerrar. La sesión, transfers y estado deben actualizarse sin recargar.
 - Dejar al menos un cash-out vacío, usar un decimal, un negativo y un total distinto del pozo: la interfaz debe impedir continuar y la Function debe rechazar cualquier bypass.
 - Intentar guardar cash-outs y cerrar simultáneamente desde dos pestañas: los documentos deterministas y la transacción deben conservar un único resultado.
-- Intentar cerrar dos veces: el segundo cierre debe rechazarse y no debe duplicar settlements.
+- Intentar cerrar dos veces o desde dos pestañas a la vez: ambos intentos deben devolver la misma liquidación guardada, conservar la fecha del primer cierre y no duplicar settlements ni eventos. Repetir después de marcar un pago: debe conservar su estado.
+- Cerrar una partida donde todos recuperan exactamente sus compras: debe mostrar cero transferencias y el reintento debe devolver el mismo resultado vacío.
+- Comprobar deudas de $8.000, $7.000 y $5.000 con cobros de $12.000 y $8.000: deben generarse tres pagos al priorizar el saldo exacto de $8.000. Reordenar jugadores y mantener iguales la vista preliminar y la liquidación final.
+- Verificar que cada jugador activo tenga un cash-out, incluso con cero fichas; cash-outs duplicados, jugadores desconocidos o montos inválidos deben impedir el cierre aunque la suma global coincida. Los jugadores retirados deben tener una salida confirmada, y las salidas anteriores a un reingreso deben conservarse en el cálculo.
 - Intentar cerrar con cash-outs distintos del pozo: la Function debe rechazarlo.
 - Intentar desde consola del navegador cambiar `sessions.status` o crear un settlement: Firestore debe rechazarlo.
 - Verificar que solo admin, pagador o receptor pueden marcar una transferencia como pagada.

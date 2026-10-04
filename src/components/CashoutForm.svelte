@@ -182,30 +182,32 @@
 </form>
 
 <style>
-  .cashout-form { display: flex; flex-direction: column; gap: 0.8rem; padding: 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
-  h3 { margin: 0; font-size: 1.04rem; letter-spacing: -0.015em; }
-  .hint { margin: 0; font-size: 0.85rem; color: var(--text-secondary); }
-  .balance { display: flex; justify-content: space-between; gap: 1rem; padding: 0.65rem; border-radius: var(--radius-sm); background: var(--warning-bg); color: var(--warning-text); }
+  .cashout-form { min-width: 0; display: flex; flex-direction: column; gap: 0.8rem; padding: 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
+  h3 { margin: 0; font-size: 1.04rem; letter-spacing: 0; }
+  .hint { margin: 0; overflow-wrap: anywhere; font-size: 0.85rem; color: var(--text-secondary); }
+  .balance { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; padding: 0.65rem; border-radius: var(--radius-sm); background: var(--warning-bg); color: var(--warning-text); }
   .balance.balanced { background: var(--success-bg); color: var(--success); }
   .difference { margin: 0; text-align: center; color: var(--warning-text); font-weight: 600; font-size: 0.9rem; }
-  .resolution { display: flex; flex-direction: column; gap: 0.55rem; margin: 0; padding: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+  .resolution { min-width: 0; display: flex; flex-direction: column; gap: 0.55rem; margin: 0; padding: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
   .resolution legend { padding: 0 0.25rem; font-size: 0.9rem; font-weight: 700; }
   .option { display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; }
   .option input { margin: 0; }
   .resolution select { width: 100%; padding: 0.55rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
-  .preview { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.55rem; border-radius: var(--radius-sm); background: var(--surface-alt); font-size: 0.85rem; }
+  .preview { min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 0.2rem; padding: 0.55rem; border-radius: var(--radius-sm); background: var(--surface-alt); font-size: 0.85rem; }
   .resolution-error { margin: 0; color: var(--danger); font-size: 0.85rem; }
   .field { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
-  .field label { font-size: 0.95rem; font-weight: 600; }
-  .field input { width: 130px; padding: 0.55rem; border: 1px solid var(--border); border-radius: var(--radius-sm); text-align: right; }
+  .field label { min-width: 0; flex: 1; overflow-wrap: anywhere; font-size: 0.95rem; font-weight: 600; }
+  .field input { min-width: 0; flex: 0 0 130px; width: 130px; padding: 0.55rem; border: 1px solid var(--border); border-radius: var(--radius-sm); text-align: right; }
   button { min-height: 46px; padding: 0.65rem; background: var(--accent); color: white; border: none; border-radius: var(--radius-sm); font-weight: 700; font-size: 0.95rem; }
   button:hover { background: var(--accent-hover); }
   button:disabled { opacity: 0.55; }
   .error { margin: 0; font-size: 0.85rem; color: var(--danger); text-align: center; padding: 0.5rem; background: var(--danger-bg); border-radius: var(--radius-sm); }
   .review-list { display: flex; flex-direction: column; gap: 0.5rem; }
   .review-row { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.6rem; background: var(--surface-alt); border-radius: var(--radius-sm); font-size: 0.9rem; }
-  .review-row strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .review-row span { min-width: 0; overflow-wrap: anywhere; }
+  .review-row strong { flex-shrink: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .ready { margin: 0; color: var(--success); font-size: 0.85rem; }
   .edit-amounts { color: var(--text); background: var(--surface-alt); border: 1px solid var(--border); }
   .edit-amounts:hover { background: var(--chip-bg); }
+  @media (max-width: 380px) { .field input { flex-basis: 110px; width: 110px; } }
 </style>

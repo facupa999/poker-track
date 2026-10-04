@@ -79,7 +79,7 @@
   }
 
   let filtered = $derived(
-    search ? registered.filter((p) => p.displayName.toLowerCase().includes(search.toLowerCase())) : registered
+    search.trim() ? registered.filter((p) => p.displayName.toLocaleLowerCase('es-AR').includes(search.trim().toLocaleLowerCase('es-AR'))) : registered
   )
 </script>
 
