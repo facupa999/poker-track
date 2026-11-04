@@ -58,7 +58,7 @@
       }
       amount = ''
       quickSelection = false
-      success = isAdmin ? `Compra de $${savedAmount} agregada.` : `Solicitud de $${savedAmount} enviada al admin.`
+      success = `Compra de ${savedAmount} agregada.`
       onAdded?.()
     } catch (cause) {
       error = userFacingError(cause, 'No se pudo cargar la compra')
@@ -73,7 +73,7 @@
   <p class="hint">
     {isAdmin
       ? 'Se confirma automáticamente y se notifica al jugador registrado.'
-      : 'El admin deberá confirmar tu solicitud.'}
+      : 'Tu compra se registra y se confirma en el momento.'}
   </p>
   {#if !isAdmin && hasPending}<p class="pending">Ya tenés una compra pendiente.</p>{/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}

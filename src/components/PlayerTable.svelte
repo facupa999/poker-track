@@ -80,12 +80,13 @@
           ${b.amount.toLocaleString()}
           {#if b.status === 'confirmed'}
             <span class="ok">✓</span>
-            {#if isAdmin}
+            {#if b.cancellationRequest}<span class="pend">Cancelación pendiente</span>{/if}
+            {#if (row.state || 'active') === 'active' && (isAdmin || (row.userId === currentUserId && !b.cancellationRequest))}
               <button
                 class="btn-cancel-chip"
                 onclick={() => beginCancel(b.id)}
-                title="Cancelar compra"
-                aria-label="Cancelar compra de {row.displayName} por ${b.amount.toLocaleString()}"
+                title={isAdmin ? 'Cancelar compra' : 'Solicitar cancelación'}
+                aria-label={isAdmin ? 'Cancelar compra' : 'Solicitar cancelación'}
                 disabled={disabled || busyBuyinId === b.id}
               >✗</button>
             {/if}
@@ -107,7 +108,7 @@
           <input id="cancel-reason-{cancellingBuyinId}" bind:value={cancelReason} maxlength="240" disabled={busyBuyinId === cancellingBuyinId} />
           <div class="cancel-actions">
             <button class="btn-secondary" onclick={() => cancellingBuyinId = ''} disabled={busyBuyinId === cancellingBuyinId}>Volver</button>
-            <button class="btn-reject" onclick={submitCancel} disabled={!cancelReason.trim() || busyBuyinId === cancellingBuyinId || disabled}>Cancelar compra</button>
+            <button class="btn-reject" onclick={submitCancel} disabled={!cancelReason.trim() || busyBuyinId === cancellingBuyinId || disabled}>{isAdmin ? 'Cancelar compra' : 'Solicitar cancelación'}</button>
           </div>
         </div>
       {/if}

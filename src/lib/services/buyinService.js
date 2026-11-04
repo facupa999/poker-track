@@ -28,6 +28,10 @@ export function cancelBuyin(id, reason) {
   return httpsCallable(functions, 'cancelBuyin')({ buyinId: id, reason })
 }
 
+export function resolveBuyinCancellation(buyinId, accept) {
+  return httpsCallable(functions, 'cancelBuyin')({ buyinId, decision: accept ? 'approve' : 'reject' })
+}
+
 export function listenBuyins(sessionId, callback, onError) {
   const q = query(col, where('sessionId', '==', sessionId), orderBy('createdAt', 'asc'))
   return onSnapshot(

@@ -358,7 +358,6 @@ export const createBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
     const requestedPlayerId = request.data?.playerId || request.auth.uid
     const player = (session.players || []).find((item) => playerKey(item) === requestedPlayerId)
     if (!player) throw new HttpsError('invalid-argument', 'El jugador no pertenece a la partida')
-    const isAdmin = currentAdminId(session) === request.auth.uid
     if (playerState(player) !== 'active') {
       throw new HttpsError('failed-precondition', 'El jugador no está activo en la partida')
     }
@@ -370,21 +369,10 @@ export const createBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
       throw new HttpsError('permission-denied', 'Solo el admin puede cargar compras de invitados')
     }
 
-    const status = isAdmin || !player.userId ? 'confirmed' : 'pending'
-    let requestRef = null
-    if (status === 'pending') {
-      requestRef = db.collection('buyinRequests').doc(buyinRequestId(sessionId, request.auth.uid))
-      const requestSnap = await transaction.get(requestRef)
-      const previous = requestSnap.data()
-      const blockReason = buyinRequestBlockReason(previous)
-      if (blockReason === 'pending') throw new HttpsError('already-exists', 'Ya tenés una compra pendiente de confirmación')
-      if (blockReason === 'cooldown') {
-        throw new HttpsError('resource-exhausted', 'Esperá unos segundos antes de volver a solicitar una compra')
-      }
-    } else if (isAdmin && player.userId) {
-      const targetRequestRef = db.collection('buyinRequests').doc(buyinRequestId(sessionId, player.userId))
-      const targetRequestSnap = await transaction.get(targetRequestRef)
-      if (buyinRequestBlockReason(targetRequestSnap.data()) === 'pending') {
+    const status = 'confirmed'
+    if (player.userId) {
+      const previous = await transaction.get(db.collection('buyinRequests').doc(buyinRequestId(sessionId, player.userId)))
+      if (buyinRequestBlockReason(previous.data()) === 'pending') {
         throw new HttpsError('already-exists', 'Este jugador ya tiene una compra pendiente de confirmación')
       }
     }
@@ -396,21 +384,11 @@ export const createBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
       amount,
       createdAt: FieldValue.serverTimestamp(),
       status,
-      confirmedAt: status === 'confirmed' ? FieldValue.serverTimestamp() : null,
+      confirmedAt: FieldValue.serverTimestamp(),
       addedBy: request.auth.uid,
       cancelReason: null,
       isInitial: false,
     })
-    if (requestRef) {
-      transaction.set(requestRef, {
-        sessionId,
-        playerId: request.auth.uid,
-        buyinId: buyinRef.id,
-        active: true,
-        createdAt: Timestamp.now(),
-        resolvedAt: null,
-      })
-    }
     recordActivity(transaction, sessionRef, session, request.auth.uid, 'buyin_created', { ...activityPlayer(session, playerKey(player)), amount, status }, buyinRef.id)
     return { buyinId: buyinRef.id, status }
   })
@@ -456,10 +434,12 @@ export const resolveBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
 export const cancelBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
   await protectCallable(request, 'cancelBuyin')
   const buyinId = request.data?.buyinId
+  const { decision } = request.data || {}
   const reason = typeof request.data?.reason === 'string' ? request.data.reason.trim() : ''
-  if (typeof buyinId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(buyinId)
-      || !reason || reason.length > MAX_CANCEL_REASON_LENGTH) {
-    throw new HttpsError('invalid-argument', 'Ingresá un motivo válido para cancelar la compra')
+  if (!isValidDocumentId(buyinId) || (decision === undefined
+    ? !reason || reason.length > MAX_CANCEL_REASON_LENGTH
+    : !['approve', 'reject'].includes(decision))) {
+    throw new HttpsError('invalid-argument', 'La solicitud de cancelación no es válida')
   }
   const buyinRef = db.collection('buyins').doc(buyinId)
   return db.runTransaction(async (transaction) => {
@@ -474,12 +454,15 @@ export const cancelBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
     ])
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede cancelar compras')
+    const isAdmin = currentAdminId(session) === request.auth.uid
+    const owner = sessionPlayer(session, buyin.playerId)
+    if (!isAdmin && (decision !== undefined || owner?.userId !== request.auth.uid)) {
+      throw new HttpsError('permission-denied', 'Solo podés solicitar la cancelación de tu propia compra')
+    }
     if (!isActiveSessionStatus(session.status) || sessionStage(session) !== 'active' || buyin.status !== 'confirmed') {
       throw new HttpsError('failed-precondition', 'La compra ya no se puede cancelar')
     }
-    const player = sessionPlayer(session, buyin.playerId)
-    if (!player || playerState(player) !== 'active') {
+    if (!owner || playerState(owner) !== 'active') {
       throw new HttpsError('failed-precondition', 'No se puede cancelar una compra durante o después de una salida')
     }
     const includedInExit = exitsSnap.docs.some((doc) => {
@@ -489,8 +472,26 @@ export const cancelBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
     if (includedInExit) {
       throw new HttpsError('failed-precondition', 'No se puede cancelar una compra incluida en una salida')
     }
-    transaction.update(buyinRef, { status: 'cancelled', cancelReason: reason, cancelledAt: FieldValue.serverTimestamp(), cancelledBy: request.auth.uid })
-    recordActivity(transaction, sessionRef, session, request.auth.uid, 'buyin_cancelled', { ...activityPlayer(session, buyin.playerId), amount: buyin.amount, reason }, buyinId)
+    if (decision && !buyin.cancellationRequest) {
+      throw new HttpsError('failed-precondition', 'La solicitud ya fue resuelta')
+    }
+    if (!isAdmin) {
+      if (buyin.cancellationRequest) {
+        throw new HttpsError('already-exists', 'Ya solicitaste cancelar esta compra')
+      }
+      transaction.update(buyinRef, { cancellationRequest: { reason, requestedBy: request.auth.uid } })
+      return { status: 'pending' }
+    }
+    if (decision === 'reject') {
+      transaction.update(buyinRef, { cancellationRequest: FieldValue.delete() })
+      return { status: 'confirmed' }
+    }
+    const cancelReason = decision === 'approve' ? buyin.cancellationRequest.reason : reason
+    transaction.update(buyinRef, {
+      status: 'cancelled', cancelReason, cancellationRequest: FieldValue.delete(),
+      cancelledAt: FieldValue.serverTimestamp(), cancelledBy: request.auth.uid,
+    })
+    recordActivity(transaction, sessionRef, session, request.auth.uid, 'buyin_cancelled', { ...activityPlayer(session, buyin.playerId), amount: buyin.amount, reason: cancelReason }, buyinId)
     return { status: 'cancelled' }
   })
 })
@@ -565,8 +566,8 @@ export const requestEarlyExit = onCall(CALLABLE_OPTIONS, async (request) => {
       throw new HttpsError('failed-precondition', 'Transferí el rol de admin antes de retirarte')
     }
     const buyins = buyinsSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
-    if (buyins.some((buyin) => buyin.playerId === requestedPlayerId && buyin.status === 'pending')) {
-      throw new HttpsError('failed-precondition', 'Resolvé la compra pendiente antes de solicitar la salida')
+    if (buyins.some((buyin) => buyin.playerId === requestedPlayerId && (buyin.status === 'pending' || buyin.cancellationRequest))) {
+      throw new HttpsError('failed-precondition', 'Resolvé las compras o cancelaciones pendientes antes de solicitar la salida')
     }
     const usedBuyinIds = new Set(exitsSnap.docs
       .map((doc) => doc.data())
@@ -953,11 +954,12 @@ export const setSessionStage = onCall(CALLABLE_OPTIONS, async (request) => {
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
     assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede cambiar la etapa de cierre')
-    if (!isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
+    const reopening = session.status === 'closed' && requestedStage === 'active'
+    if (!reopening && !isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
 
     if (requestedStage === 'cashout') {
-      if (buyinsSnap.docs.some((item) => item.data().status === 'pending')) {
-        throw new HttpsError('failed-precondition', 'Hay compras pendientes de confirmar')
+      if (buyinsSnap.docs.some((item) => item.data().status === 'pending' || item.data().cancellationRequest)) {
+        throw new HttpsError('failed-precondition', 'Hay compras o cancelaciones pendientes de resolver')
       }
       if (exitsSnap.docs.some((item) => item.data().status === 'pending')) {
         throw new HttpsError('failed-precondition', 'Hay salidas pendientes de confirmar')
@@ -974,13 +976,30 @@ export const setSessionStage = onCall(CALLABLE_OPTIONS, async (request) => {
       return { stage: 'cashout' }
     }
 
+    if (reopening) {
+      const settlements = await transaction.get(db.collection('settlements').where('sessionId', '==', sessionId))
+      for (const settlement of settlements.docs) {
+        const { fromPlayerId, toPlayerId, amount, status } = settlement.data()
+        if (status === 'paid') {
+          transaction.set(db.collection('advancePayments').doc(), {
+            sessionId, fromPlayerId, toPlayerId, amount, status: 'confirmed',
+            createdAt: FieldValue.serverTimestamp(), sourceSettlementId: settlement.id,
+          })
+        }
+        transaction.delete(settlement.ref)
+      }
+    }
     for (const cashout of cashoutsSnap.docs) transaction.delete(cashout.ref)
     transaction.update(sessionRef, {
       stage: 'active',
+      ...(reopening ? {
+        status: 'active', closedAt: null, closedBy: FieldValue.delete(),
+        settlementAlgorithmVersion: FieldValue.delete(), settlementCount: FieldValue.delete(),
+      } : {}),
       stageChangedAt: FieldValue.serverTimestamp(),
       stageChangedBy: request.auth.uid,
     })
-    if (sessionStage(session) !== 'active') recordActivity(transaction, sessionRef, session, request.auth.uid, 'closing_cancelled', { discardedCashouts: cashoutsSnap.size })
+    if (reopening || sessionStage(session) !== 'active') recordActivity(transaction, sessionRef, session, request.auth.uid, 'closing_cancelled', { discardedCashouts: cashoutsSnap.size })
     return { stage: 'active', discardedCashouts: cashoutsSnap.size }
   })
 })

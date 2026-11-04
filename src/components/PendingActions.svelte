@@ -1,5 +1,5 @@
 <script>
-  import { confirmBuyin, rejectBuyin } from '../lib/services/buyinService.js'
+  import { confirmBuyin, rejectBuyin, resolveBuyinCancellation } from '../lib/services/buyinService.js'
   import { resolveEarlyExit, resolveAdvancePayment } from '../lib/services/earlyExitService.js'
   import { userFacingError } from '../lib/utils/errors.js'
 
@@ -15,6 +15,10 @@
     ...buyins.filter((item) => item.status === 'pending').map((item) => ({
       key: `buyin-${item.id}`, id: item.id, type: 'buyin', label: 'Compra',
       detail: `${nameOf(item.playerId)} solicita ${money(item.amount)}`,
+    })),
+    ...buyins.filter((item) => item.cancellationRequest).map((item) => ({
+      key: `cancel-buyin-${item.id}`, id: item.id, type: 'cancel-buyin', label: 'Cancelar compra',
+      detail: `${nameOf(item.playerId)} · ${money(item.amount)} · ${item.cancellationRequest.reason}`,
     })),
     ...earlyExits.filter((item) => item.status === 'pending').map((item) => ({
       key: `exit-${item.id}`, id: item.id, type: 'exit', label: 'Salida anticipada',
@@ -33,6 +37,7 @@
     message = ''
     try {
       if (item.type === 'buyin') await (accept ? confirmBuyin(item.id) : rejectBuyin(item.id))
+      else if (item.type === 'cancel-buyin') await resolveBuyinCancellation(item.id, accept)
       else if (item.type === 'exit') await resolveEarlyExit({ exitId: item.id, decision: accept ? 'confirmed' : 'rejected' })
       else await resolveAdvancePayment({ paymentId: item.id, decision: accept ? 'confirmed' : 'cancelled' })
       message = `${item.label}: ${accept ? 'confirmación guardada' : item.type === 'payment' ? 'pago cancelado' : 'solicitud rechazada'}.`

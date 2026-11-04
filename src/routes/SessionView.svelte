@@ -220,7 +220,7 @@
 
   function canClose() {
     return online
-      && !buyins.some((buyin) => buyin.status === 'pending')
+      && !buyins.some((buyin) => buyin.status === 'pending' || buyin.cancellationRequest)
       && !earlyExits.some((exit) => exit.status === 'pending')
       && !advancePayments.some((payment) => payment.status === 'pending')
   }
@@ -325,11 +325,14 @@
             <p class="warning">Confirmá o cancelá los pagos anticipados pendientes antes de cerrar.</p>
           {/if}
           <div class="actions">
+            <button class="secondary" onclick={() => showReopenConfirm = true} disabled={finalizing || stageChanging}>Corregir compras</button>
             <button class="secondary" onclick={() => changeStage('cashout')} disabled={finalizing || stageChanging}>Editar cash-outs</button>
             <button class="close-btn" onclick={requestFinalize} disabled={finalizing || stageChanging || !canFinalize()}>
               {finalizing ? 'Cerrando...' : 'Cerrar sesión'}
             </button>
           </div>
+        {:else if isAdmin}
+          <button class="secondary" onclick={() => showReopenConfirm = true} disabled={stageChanging}>Corregir compras</button>
         {/if}
       {:else if phase === 'cashout' && !isAdmin}
         <ClosingProgress step={1} />
@@ -441,8 +444,8 @@
 
       {#if isAdmin && phase === 'active'}
         <div class="actions">
-          {#if buyins.some((buyin) => buyin.status === 'pending')}
-            <p class="warning">Hay compras pendientes de confirmar</p>
+          {#if buyins.some((buyin) => buyin.status === 'pending' || buyin.cancellationRequest)}
+            <p class="warning">Hay compras o cancelaciones pendientes de resolver</p>
           {:else}
             {#if earlyExits.some((exit) => exit.status === 'pending')}
               <p class="warning">Hay salidas pendientes de confirmar</p>
@@ -464,7 +467,7 @@
   {#if !loading && session && (
     (phase === 'active' && (currentPlayer || isAdmin)) ||
     (phase === 'cashout' && isAdmin) ||
-    (phase === 'settlement' && isAdmin && session.status === 'active')
+    (phase === 'settlement' && isAdmin)
   )}
     <div class="mobile-action-bar" aria-label="Acciones principales">
       {#if phase === 'active'}
@@ -477,11 +480,13 @@
       {:else if phase === 'cashout' && isAdmin}
         <button class="mobile-secondary" onclick={() => showReopenConfirm = true} disabled={stageChanging}>Cancelar cierre</button>
         <button class="mobile-primary" onclick={() => scrollToSection('cashout-section')}>Ver cierre</button>
-      {:else if phase === 'settlement' && isAdmin && session.status === 'active'}
-        <button class="mobile-secondary" onclick={() => changeStage('cashout')} disabled={finalizing || stageChanging}>Editar</button>
-        <button class="mobile-accent" onclick={requestFinalize} disabled={finalizing || stageChanging || !canFinalize()}>
-          {finalizing ? 'Cerrando...' : 'Cerrar sesión'}
-        </button>
+      {:else if phase === 'settlement' && isAdmin}
+        <button class="mobile-secondary" onclick={() => showReopenConfirm = true} disabled={finalizing || stageChanging}>Corregir compras</button>
+        {#if session.status === 'active'}
+          <button class="mobile-accent" onclick={requestFinalize} disabled={finalizing || stageChanging || !canFinalize()}>
+            {finalizing ? 'Cerrando...' : 'Cerrar sesión'}
+          </button>
+        {/if}
       {/if}
     </div>
   {/if}
@@ -514,8 +519,8 @@
 {/if}
 
 {#if showReopenConfirm}
-  <Modal title="Cancelar el cierre" onClose={() => showReopenConfirm = false} closeDisabled={stageChanging}>
-    <p class="modal-copy">La partida volverá a admitir compras y salidas. Los cash-outs guardados se descartarán para evitar usar importes desactualizados.</p>
+  <Modal title="Volver a la partida" onClose={() => showReopenConfirm = false} closeDisabled={stageChanging}>
+    <p class="modal-copy">La partida volverá a admitir compras y salidas. Vas a tener que volver a cargar las fichas finales. Si ya se cerró la sesión, se recalculará la liquidación y los pagos marcados como realizados se tendrán en cuenta.</p>
     <div class="modal-actions">
       <button class="secondary" onclick={() => showReopenConfirm = false} disabled={stageChanging}>Seguir cerrando</button>
       <button class="confirm-add" onclick={() => changeStage('active')} disabled={stageChanging || !online}>{stageChanging ? 'Volviendo...' : 'Volver a la partida'}</button>

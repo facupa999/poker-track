@@ -31,15 +31,41 @@ const events = async (fixture) => (await fixture.sessionRef.collection('activity
 describe('operaciones con cronología atómica', () => {
   it('guarda autor, fecha y motivo de compras; los intentos fallidos no agregan eventos', async () => {
     const f = await fixture()
-    const { buyinId } = await call('createBuyin', f.player, { sessionId: f.id, amount: 4000 })
-    await call('resolveBuyin', f.admin, { buyinId, decision: 'confirmed' })
+    const { buyinId, status } = await call('createBuyin', f.player, { sessionId: f.id, amount: 4000 })
+    expect(status).toBe('confirmed')
     await expect(call('cancelBuyin', f.other, { buyinId, reason: 'No autorizado' })).rejects.toMatchObject({ code: 'permission-denied' })
-    await call('cancelBuyin', f.admin, { buyinId, reason: 'Compra duplicada' })
+    await call('cancelBuyin', f.player, { buyinId, reason: 'Compra duplicada' })
+    const buyinRef = db.collection('buyins').doc(buyinId)
+    expect((await buyinRef.get()).data()).toMatchObject({ status: 'confirmed', cancellationRequest: { requestedBy: f.player } })
+    await expect(call('cancelBuyin', f.player, { buyinId, decision: 'approve' })).rejects.toMatchObject({ code: 'permission-denied' })
+    await call('cancelBuyin', f.admin, { buyinId, decision: 'approve' })
+    expect((await buyinRef.get()).data().status).toBe('cancelled')
     const log = await events(f)
-    expect(log).toHaveLength(3)
+    expect(log).toHaveLength(2)
     expect(log.find((event) => event.type === 'buyin_created')).toMatchObject({ actorId: f.player, actorName: 'Jugador', entityId: buyinId })
     expect(log.find((event) => event.type === 'buyin_cancelled')).toMatchObject({ actorId: f.admin, details: { reason: 'Compra duplicada', amount: 4000 } })
     expect(log.every((event) => typeof event.occurredAt?.toMillis() === 'number')).toBe(true)
+  })
+
+  it('solo permite al admin reabrir y conserva los pagos realizados una sola vez', async () => {
+    const f = await fixture('closed')
+    const paid = await db.collection('settlements').add({
+      sessionId: f.id, fromPlayerId: f.player, toPlayerId: f.admin, amount: 4000, status: 'paid',
+    })
+    const pending = await db.collection('settlements').add({
+      sessionId: f.id, fromPlayerId: f.other, toPlayerId: f.admin, amount: 2000, status: 'pending',
+    })
+    const data = { sessionId: f.id, stage: 'active' }
+    await expect(call('setSessionStage', f.player, data)).rejects.toMatchObject({ code: 'permission-denied' })
+    await call('setSessionStage', f.admin, data)
+    await call('setSessionStage', f.admin, data)
+    expect((await f.sessionRef.get()).data()).toMatchObject({ status: 'active', stage: 'active' })
+    expect((await paid.get()).exists).toBe(false)
+    expect((await pending.get()).exists).toBe(false)
+    const payments = await db.collection('advancePayments').where('sessionId', '==', f.id).get()
+    expect(payments.docs.map((doc) => doc.data())).toMatchObject([
+      { fromPlayerId: f.player, toPlayerId: f.admin, amount: 4000, status: 'confirmed' },
+    ])
   })
 
   it('conserva cada marca y reversión de pago; reintentos idénticos no duplican el registro', async () => {
