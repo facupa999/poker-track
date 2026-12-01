@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { playerKey } from './sessionPlayers.js'
 
 export const MAX_TRANSACTION_AMOUNT = 100_000_000
 export const MAX_CANCEL_REASON_LENGTH = 240
@@ -103,4 +104,24 @@ export function normalizeCashoutAmounts(players, amounts) {
     normalized.push({ playerId, amount })
   }
   return normalized
+}
+
+export function buildCashoutDraft(players, previous, edits) {
+  if (!edits || typeof edits !== 'object' || Array.isArray(edits)) return null
+  const activeIds = new Set(players.filter((player) => playerState(player) === 'active').map(playerKey))
+  const amounts = new Map()
+  for (const { playerId, amount } of previous) {
+    if (activeIds.has(playerId) && isValidAmount(amount, { allowZero: true })) {
+      amounts.set(playerId, (amounts.get(playerId) ?? 0) + amount)
+    }
+  }
+  for (const [playerId, amount] of Object.entries(edits)) {
+    if (!activeIds.has(playerId)) return null
+    if (amount === null) amounts.delete(playerId)
+    else if (isValidAmount(amount, { allowZero: true })) amounts.set(playerId, amount)
+    else return null
+  }
+  return [...amounts]
+    .filter(([, amount]) => isValidAmount(amount, { allowZero: true }))
+    .map(([playerId, amount]) => ({ playerId, amount }))
 }

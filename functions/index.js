@@ -10,6 +10,7 @@ import {
   MAX_CANCEL_REASON_LENGTH,
   MAX_HOST_NAME_LENGTH,
   MAX_TRANSACTION_AMOUNT,
+  buildCashoutDraft,
   buyinRequestId,
   buyinRequestBlockReason,
   canCreateBuyinForPlayer,
@@ -976,6 +977,15 @@ export const setSessionStage = onCall(CALLABLE_OPTIONS, async (request) => {
       return { stage: 'cashout' }
     }
 
+    if (!reopening && sessionStage(session) === 'active') return { stage: 'active', discardedCashouts: 0 }
+
+    const previousCashouts = cashoutsSnap.empty
+      ? (session.cashoutDraft || [])
+      : cashoutsSnap.docs.map((cashout) => cashout.data())
+    const draftEdits = request.data.draftEdits === undefined ? {} : request.data.draftEdits
+    const cashoutDraft = buildCashoutDraft(session.players || [], previousCashouts, draftEdits)
+    if (!cashoutDraft) throw new HttpsError('invalid-argument', 'El borrador contiene montos inválidos o jugadores desconocidos')
+
     if (reopening) {
       const settlements = await transaction.get(db.collection('settlements').where('sessionId', '==', sessionId))
       for (const settlement of settlements.docs) {
@@ -992,6 +1002,7 @@ export const setSessionStage = onCall(CALLABLE_OPTIONS, async (request) => {
     for (const cashout of cashoutsSnap.docs) transaction.delete(cashout.ref)
     transaction.update(sessionRef, {
       stage: 'active',
+      cashoutDraft: cashoutDraft.length > 0 ? cashoutDraft : FieldValue.delete(),
       ...(reopening ? {
         status: 'active', closedAt: null, closedBy: FieldValue.delete(),
         settlementAlgorithmVersion: FieldValue.delete(), settlementCount: FieldValue.delete(),
@@ -999,7 +1010,7 @@ export const setSessionStage = onCall(CALLABLE_OPTIONS, async (request) => {
       stageChangedAt: FieldValue.serverTimestamp(),
       stageChangedBy: request.auth.uid,
     })
-    if (reopening || sessionStage(session) !== 'active') recordActivity(transaction, sessionRef, session, request.auth.uid, 'closing_cancelled', { discardedCashouts: cashoutsSnap.size })
+    recordActivity(transaction, sessionRef, session, request.auth.uid, 'closing_cancelled', { preservedCashouts: cashoutDraft.length })
     return { stage: 'active', discardedCashouts: cashoutsSnap.size }
   })
 })
@@ -1056,6 +1067,7 @@ export const replaceCashouts = onCall(CALLABLE_OPTIONS, async (request) => {
     }
     transaction.update(sessionRef, {
       stage: 'settlement',
+      cashoutDraft: FieldValue.delete(),
       stageChangedAt: FieldValue.serverTimestamp(),
       stageChangedBy: request.auth.uid,
     })

@@ -32,9 +32,9 @@ export async function transferSessionAdmin({ sessionId, newAdminId }) {
   return result.data
 }
 
-export async function setSessionStage({ sessionId, stage }) {
+export async function setSessionStage({ sessionId, stage, draftEdits }) {
   const updateStage = httpsCallable(functions, 'setSessionStage')
-  const result = await updateStage({ sessionId, stage })
+  const result = await updateStage({ sessionId, stage, ...(draftEdits === undefined ? {} : { draftEdits }) })
   return result.data
 }
 

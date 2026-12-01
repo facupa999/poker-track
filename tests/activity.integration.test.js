@@ -121,7 +121,7 @@ describe('operaciones con cronología atómica', () => {
     await call('finalizeSession', f.admin, { sessionId: f.id })
     const log = await events(f)
     expect(log.filter((event) => event.type === 'cashouts_saved')).toHaveLength(2)
-    expect(log.find((event) => event.type === 'closing_cancelled').details.discardedCashouts).toBe(3)
+    expect(log.find((event) => event.type === 'closing_cancelled').details.preservedCashouts).toBe(3)
     expect(log.find((event) => event.type === 'session_closed')).toMatchObject({ actorId: f.admin, details: { amount: 4000 } })
   })
 })

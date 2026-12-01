@@ -29,6 +29,7 @@
   let session = $state(null)
   let buyins = $state([])
   let cashouts = $state([])
+  let cashoutEdits = $state({})
   let settlements = $state([])
   let earlyExits = $state([])
   let advancePayments = $state([])
@@ -116,6 +117,10 @@
   })
 
   $effect(() => {
+    if (phase !== 'cashout' || !isAdmin || session?.id !== params.id) cashoutEdits = {}
+  })
+
+  $effect(() => {
     retryVersion
     const sessionId = params.id
     session = null
@@ -198,7 +203,14 @@
     stageChanging = true
     stageError = ''
     try {
-      await setSessionStage({ sessionId: session.id, stage })
+      const draftEdits = stage === 'active' && phase === 'cashout'
+        ? Object.fromEntries(Object.entries(cashoutEdits).map(([id, raw]) => {
+            const amount = Number(raw)
+            const valid = raw !== '' && Number.isSafeInteger(amount) && amount >= 0 && amount <= MAX_CASHOUT_AMOUNT
+            return [id, valid ? amount : null]
+          }))
+        : undefined
+      await setSessionStage({ sessionId: session.id, stage, draftEdits })
       showReopenConfirm = false
     } catch (cause) {
       stageError = userFacingError(cause, 'No se pudo cambiar la etapa de la partida')
@@ -346,6 +358,8 @@
             sessionId={session.id}
             players={activePlayers}
             {cashouts}
+            draft={session.cashoutDraft}
+            bind:edits={cashoutEdits}
             expectedTotal={confirmedTotal - earlyCashoutTotal}
             disabled={!online || stageChanging}
             onDone={() => {}}
@@ -520,7 +534,7 @@
 
 {#if showReopenConfirm}
   <Modal title="Volver a la partida" onClose={() => showReopenConfirm = false} closeDisabled={stageChanging}>
-    <p class="modal-copy">La partida volverá a admitir compras y salidas. Vas a tener que volver a cargar las fichas finales. Si ya se cerró la sesión, se recalculará la liquidación y los pagos marcados como realizados se tendrán en cuenta.</p>
+    <p class="modal-copy">Podés corregir compras y salidas. Los montos válidos de fichas finales se conservarán como borrador para el próximo cierre. Si la partida ya estaba cerrada, la nueva liquidación tendrá en cuenta los pagos realizados.</p>
     <div class="modal-actions">
       <button class="secondary" onclick={() => showReopenConfirm = false} disabled={stageChanging}>Seguir cerrando</button>
       <button class="confirm-add" onclick={() => changeStage('active')} disabled={stageChanging || !online}>{stageChanging ? 'Volviendo...' : 'Volver a la partida'}</button>

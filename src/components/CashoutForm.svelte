@@ -4,28 +4,26 @@
   import { userFacingError } from '../lib/utils/errors.js'
   import ClosingProgress from './ClosingProgress.svelte'
 
-  let { sessionId, players, cashouts = [], expectedTotal, disabled = false, onDone } = $props()
-  let amounts = $state({})
+  let { sessionId, players, draft = [], cashouts = [], edits = $bindable({}), expectedTotal, disabled = false, onDone } = $props()
   let saving = $state(false)
   let error = $state('')
   let resolutionMode = $state('')
   let responsiblePlayerId = $state('')
-  let initialized = $state(false)
   let reviewing = $state(false)
 
   const playerId = (player) => player.userId || player.playerId || player.displayName
   const playerLabel = (player) => `Lugar ${player.seatNumber || '—'} · ${player.displayName}`
 
-  $effect(() => {
-    if (initialized) return
-    amounts = Object.fromEntries(players.map((player) => {
+  let amounts = $derived.by(() => {
+    const previous = cashouts.length > 0 ? cashouts : draft
+    return Object.fromEntries(players.map((player) => {
       const id = playerId(player)
-      const saved = cashouts.filter((cashout) => cashout.playerId === id)
+      if (Object.hasOwn(edits, id)) return [id, edits[id]]
+      const saved = previous.filter((cashout) => cashout.playerId === id)
       const amount = saved
         .reduce((sum, cashout) => sum + cashout.amount, 0)
       return [id, saved.length > 0 ? amount : '']
     }))
-    initialized = true
   })
 
   let playerIds = $derived(players.map(playerId))
@@ -93,7 +91,7 @@
   }
 
   function setAmount(id, value) {
-    amounts = { ...amounts, [id]: value }
+    edits = { ...edits, [id]: value }
   }
 </script>
 

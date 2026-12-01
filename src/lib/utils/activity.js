@@ -22,6 +22,7 @@ export function activityDescription(event) {
   if (d.initial) parts.push('Entrada inicial automática')
   else if (event.type === 'buyin_created' && !event.legacy) parts.push(d.status === 'confirmed' ? 'Confirmada al cargar' : 'Solicitud registrada')
   if (typeof d.transfers === 'number') parts.push(`${d.transfers} transferencias`)
+  if (d.preservedCashouts) parts.push(`${d.preservedCashouts} ${d.preservedCashouts === 1 ? 'monto conservado' : 'montos conservados'} como borrador`)
   if (d.discardedCashouts) parts.push(`${d.discardedCashouts} montos descartados`)
   return parts.join(' · ')
 }

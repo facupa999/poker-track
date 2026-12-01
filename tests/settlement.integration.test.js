@@ -15,7 +15,7 @@ beforeAll(async () => {
 
 const call = (name, userId, data) => handlers[name].run({ auth: { uid: userId }, app: { appId: 'test' }, data })
 
-async function fixture() {
+async function fixture({ saveCashouts = true } = {}) {
   const id = randomUUID()
   const admin = `admin-${id}`
   const player = `player-${id}`
@@ -32,7 +32,9 @@ async function fixture() {
   })
   await call('createBuyin', admin, { sessionId: id, playerId: admin, amount: 4000 })
   await call('setSessionStage', admin, { sessionId: id, stage: 'cashout' })
-  await call('replaceCashouts', admin, { sessionId: id, amounts: { [admin]: 0, [player]: 2500, [guest]: 1500 } })
+  if (saveCashouts) {
+    await call('replaceCashouts', admin, { sessionId: id, amounts: { [admin]: 0, [player]: 2500, [guest]: 1500 } })
+  }
   return { id, admin, player, guest, sessionRef }
 }
 
@@ -41,6 +43,33 @@ const closeEvents = async (f) => (await f.sessionRef.collection('activity').get(
 const sortTransfers = (transfers) => [...transfers].sort((a, b) => a.to.localeCompare(b.to))
 
 describe('cierre de partida con liquidacion persistida', () => {
+  it('recupera el conteo sin liquidar después de agregar una compra y permite corregirlo', async () => {
+    const f = await fixture({ saveCashouts: false })
+    const data = { sessionId: f.id }
+    const amounts = { [f.admin]: 0, [f.player]: 2500, [f.guest]: 2500 }
+    const reopen = { ...data, stage: 'active', draftEdits: amounts }
+    await expect(call('setSessionStage', f.player, reopen)).rejects.toMatchObject({ code: 'permission-denied' })
+    await expect(call('setSessionStage', f.admin, { ...reopen, draftEdits: { [f.admin]: -1 } })).rejects.toMatchObject({ code: 'invalid-argument' })
+    await call('setSessionStage', f.admin, reopen)
+    await call('setSessionStage', f.admin, { ...reopen, draftEdits: { [f.admin]: 500 } })
+    expect((await db.collection('cashouts').where('sessionId', '==', f.id).get()).empty).toBe(true)
+    await call('createBuyin', f.admin, { ...data, playerId: f.player, amount: 1000 })
+    await call('setSessionStage', f.admin, { ...data, stage: 'cashout' })
+    const draft = (await f.sessionRef.get()).data().cashoutDraft
+    expect(Object.fromEntries(draft.map(({ playerId, amount }) => [playerId, amount]))).toEqual(amounts)
+
+    await call('setSessionStage', f.admin, { ...reopen, draftEdits: { [f.player]: null } })
+    expect((await f.sessionRef.get()).data().cashoutDraft).toEqual([
+      { playerId: f.admin, amount: 0 }, { playerId: f.guest, amount: 2500 },
+    ])
+    await call('setSessionStage', f.admin, { ...data, stage: 'cashout' })
+    await call('replaceCashouts', f.admin, { ...data, amounts })
+    expect((await f.sessionRef.get()).data()).not.toHaveProperty('cashoutDraft')
+    await call('finalizeSession', f.admin, data)
+    await call('setSessionStage', f.admin, { ...data, stage: 'active' })
+    expect((await f.sessionRef.get()).data().cashoutDraft).toEqual(expect.arrayContaining(draft))
+  }, 30000)
+
   it('conserva una sola liquidacion ante dos cierres concurrentes y devuelve los pagos guardados al reintentar', async () => {
     const f = await fixture()
     const data = { sessionId: f.id }
