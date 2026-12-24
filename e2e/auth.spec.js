@@ -73,6 +73,12 @@ test('el administrador entra con Google aunque el perfil no se pueda sincronizar
     page.waitForEvent('popup'),
     page.getByRole('button', { name: 'Ingresar con Google', exact: true }).click(),
   ])
+  // El popup entrega el resultado a través del iframe del emulador en la ventana original.
+  const relay = page.locator('iframe[src*="/emulator/auth/iframe"]')
+  await relay.waitFor({ state: 'attached' })
+  const frame = await (await relay.elementHandle()).contentFrame()
+  // El iframe oculto no recibe cuadros de animación para el sondeo predeterminado.
+  await frame.waitForFunction(() => Boolean(window.parentContainer), null, { polling: 100 })
   await popup.getByText(email, { exact: true }).click()
 
   await expect.poll(() => deniedProfileReads).toBeGreaterThan(0)

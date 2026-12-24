@@ -34,9 +34,9 @@ jobs:
           npm install --global firebase-tools@15.24.0
       - name: Validar código, reglas y compilación
         run: npm run check
-      - name: Instalar Chromium de Playwright
-        run: npx playwright install --with-deps --only-shell chromium
       - name: Probar el flujo desde el navegador
+        env:
+          PLAYWRIGHT_CHANNEL: chrome
         run: npm run test:e2e
       - name: Guardar trazas si una prueba falla
         if: failure()
