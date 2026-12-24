@@ -16,18 +16,24 @@ Ejemplo:
   - Aplicada: 20/08/2026, commit `abcdef0`.
 ```
 
-## Orden recomendado
+## Revisión del 24/12/2026
 
-1. R1 — Integridad y abuso de buy-ins.
-2. F1 — Carga y cierre financiero confiables.
-3. N1 — PWA y notificaciones.
-4. B1 — Functions, identidades y costos.
-5. T1 — Tipado, pruebas y CI.
-6. U1 — Experiencia móvil y accesibilidad.
-7. P1 — Rendimiento y escalabilidad.
-8. A1 — Privacidad estricta de avatares.
+Las correcciones se validaron en el entorno local. Para publicarlas hay que desplegar Functions, reglas, índices y Hosting juntos. Queda por verificar en dispositivos reales la instalación de la PWA y la entrega y apertura de notificaciones.
 
 ## Backlog
+
+- [x] **~~R2 — Recuperar pagos y altas de invitados sin duplicados~~**
+  - Aplicada: 24/12/2026, cambios locales.
+  - [x] Conservar el identificador del pago en efectivo al recargar y validar el cierre al que pertenece.
+  - [x] Guardar el comprobante del alta tardía junto con los asientos y los movimientos de la mesa.
+  - [x] Verificar ambas operaciones en el navegador al interrumpir la respuesta después de guardar.
+
+- [x] **~~P2 — Mantener el historial en vivo y reducir las lecturas de Estadísticas~~**
+  - Aplicada: 24/12/2026, cambios locales.
+  - [x] Mantener todas las páginas visibles al recibir cierres y reaperturas.
+  - [x] Crear resúmenes mensuales privados y completar los históricos automáticamente.
+  - [x] Verificar la paridad de resultados, el filtrado y el acceso por cuenta.
+
 
 - [x] **~~U3 — Resultados históricos, filtros y evolución acumulada~~**
   - Aplicada: 08/09/2026, cambios locales.
@@ -100,17 +106,17 @@ Ejemplo:
   - [x] Evitar que `syncTotalPot` relea todos los buy-ins ante escrituras que no cambian el total confirmado.
   - [x] Diseñar una agregación por delta con marcadores idempotentes para el pozo.
 
-- [ ] **T1 — Activar chequeo real de tipos y ampliar las pruebas**
+- [x] **~~T1 — Activar chequeo real de tipos y ampliar las pruebas~~**
   - Prioridad: alta.
   - Esfuerzo estimado: medio/alto.
-  - Aplicada: pendiente.
-  - [ ] Hacer que `check:svelte` use `jsconfig.json` y diagnostique JavaScript.
-  - [ ] Resolver gradualmente los errores mediante JSDoc o migración incremental a TypeScript.
-  - [ ] Probar `createSession`, `addPlayersToSession`, `syncTotalPot` y `finalizeSession`.
-  - [ ] Unificar o verificar por paridad las implementaciones de liquidación de cliente y Functions.
-  - [ ] Agregar pruebas UI/E2E para autenticación, compras, cierre, pagos y deep links.
-  - [ ] Incorporar CI con instalación reproducible, checks, emuladores y build.
-  - [ ] Añadir observabilidad y logging estructurado sin datos sensibles.
+  - Aplicada: 24/12/2026, verificada en el código local.
+  - [x] Hacer que `check:svelte` use `jsconfig.json` y diagnostique JavaScript.
+  - [x] Resolver gradualmente los errores mediante JSDoc o migración incremental a TypeScript.
+  - [x] Probar `createSession`, `addPlayersToSession`, `syncTotalPot` y `finalizeSession`.
+  - [x] Unificar o verificar por paridad las implementaciones de liquidación de cliente y Functions.
+  - [x] Agregar pruebas UI/E2E para autenticación, compras, cierre, pagos y deep links.
+  - [x] Incorporar CI con instalación reproducible, checks, emuladores y build.
+  - [x] Añadir observabilidad y logging estructurado sin datos sensibles.
 
 - [x] **~~U1 — Mejorar experiencia móvil y accesibilidad~~**
   - Prioridad: media.
@@ -128,27 +134,27 @@ Ejemplo:
   - [x] Corregir textos con problemas de codificación.
   - [x] Sustituir `prompt()` y errores silenciosos por una interacción accesible.
 
-- [ ] **P1 — Reducir lecturas, latencia y tamaño del cliente**
+- [x] **~~P1 — Reducir lecturas, latencia y tamaño del cliente~~**
   - Prioridad: media.
   - Esfuerzo estimado: medio/alto.
-  - Aplicada: pendiente.
-  - [ ] Cargar las rutas de forma diferida para dividir el bundle principal.
-  - [ ] Paginar el historial y ordenarlo por fecha de cierre.
-  - [ ] Reemplazar la búsqueda limitada a los primeros 100 perfiles.
-  - [ ] Evitar el patrón de consultas `1 + 2N` de Estadísticas.
-  - [ ] Materializar resúmenes por usuario al finalizar una partida.
-  - [ ] Evaluar caché de app-shell, funcionamiento offline y actualización de la PWA.
-  - [ ] Configurar caché y cabeceras de seguridad en Firebase Hosting.
+  - Aplicada: 24/12/2026, verificada en el código local.
+  - [x] Cargar las rutas de forma diferida para dividir el bundle principal.
+  - [x] Paginar el historial y ordenarlo por fecha de cierre.
+  - [x] Reemplazar la búsqueda limitada a los primeros 100 perfiles.
+  - [x] Evitar el patrón de consultas `1 + 2N` de Estadísticas.
+  - [x] Materializar resúmenes por usuario al finalizar una partida.
+  - [x] Evaluar caché de app-shell, funcionamiento offline y actualización de la PWA.
+  - [x] Configurar caché y cabeceras de seguridad en Firebase Hosting.
 
-- [ ] **A1 — Definir y garantizar la privacidad estricta de avatares**
+- [x] **~~A1 — Definir y garantizar la privacidad estricta de avatares~~**
   - Prioridad: decisión de producto/privacidad.
   - Esfuerzo estimado: medio.
-  - Aplicada: pendiente.
-  - [ ] Decidir si la foto debe ser estrictamente privada o compartible mediante enlace.
-  - [ ] Si debe ser privada, descargarla mediante `getBlob()` o `getBytes()` respetando Storage Rules.
-  - [ ] Evitar persistir URLs de descarga de larga duración como garantía de privacidad.
-  - [ ] Revocar los object URLs locales cuando dejan de utilizarse.
-  - [ ] Actualizar textos y pruebas para que la promesa de privacidad coincida con la implementación.
+  - Aplicada: 24/12/2026, verificada en el código local.
+  - [x] Decidir si la foto debe ser estrictamente privada o compartible mediante enlace.
+  - [x] Si debe ser privada, descargarla mediante `getBlob()` o `getBytes()` respetando Storage Rules.
+  - [x] Evitar persistir URLs de descarga de larga duración como garantía de privacidad.
+  - [x] Revocar los object URLs locales cuando dejan de utilizarse.
+  - [x] Actualizar textos y pruebas para que la promesa de privacidad coincida con la implementación.
 
 ## Fortalezas a conservar
 

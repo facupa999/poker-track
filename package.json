@@ -8,15 +8,17 @@
     "build": "vite build",
     "check": "npm run check:project && npm run check:svelte && npm run test && npm run test:rules && npm run check:security && npm run build",
     "check:project": "node scripts/check-project.mjs",
-    "check:security": "npm audit --audit-level=high && npm --prefix functions audit --audit-level=high",
-    "check:svelte": "svelte-check --no-tsconfig --diagnostic-sources \"svelte,css\" --fail-on-warnings --threshold warning",
+    "check:security": "node scripts/check-dependencies.mjs",
+    "check:svelte": "svelte-check --tsconfig ./jsconfig.json --fail-on-warnings --threshold warning",
     "test": "vitest run src functions",
-    "test:rules": "firebase emulators:exec --only firestore,storage \"vitest run tests\"",
+    "test:rules": "firebase emulators:exec --project demo-poker-track-rules --only firestore,storage \"vitest run tests\"",
+    "test:e2e": "firebase emulators:exec --project demo-poker-track-e2e --only auth,firestore,functions,storage \"playwright test\"",
     "preview": "vite preview",
     "deploy": "npm run check && firebase deploy"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^4.0.1",
+    "@playwright/test": "1.66.0",
     "@sveltejs/vite-plugin-svelte": "^7.1.2",
     "svelte": "^5.56.4",
     "svelte-check": "^4.7.5",
@@ -26,6 +28,7 @@
   "dependencies": {
     "@lucide/svelte": "^1.52.0",
     "firebase": "^11.6.0",
+    "qrcode": "1.5.4",
     "svelte-spa-router": "^4.0.1"
   },
   "overrides": {

@@ -1,33 +1,141 @@
-import { getDocs, onSnapshot, collection, query, where } from 'firebase/firestore'
-import { db } from '../firebase.js'
-import { buildPlayerResults, summarizePlayerResults } from '../utils/playerStats.js'
+import { httpsCallable } from 'firebase/functions'
+import { collection, doc, documentId, getDocFromServer, getDocsFromServer, limit, onSnapshot, orderBy, query, startAfter, where } from 'firebase/firestore'
+import { db, functions } from '../firebase.js'
+import { buildPlayerResults, filterMonthlyResults, resultDateBounds, storedPlayerResult, tableOptions } from '../utils/playerStats.js'
 
-function statsQueries(userId) {
-  return [
-    query(collection(db, 'sessions'), where('playerIds', 'array-contains', userId), where('status', '==', 'closed')),
-    ...['buyins', 'cashouts', 'earlyExits'].map((name) => query(collection(db, name), where('playerId', '==', userId))),
+const pageSize = 25
+const movements = ['buyins', 'cashouts', 'earlyExits']
+/** @param {import('firebase/firestore').QuerySnapshot} snapshot */
+const documents = (snapshot) => snapshot.docs.map((doc) => ({ rows: doc.data().rows }))
+
+/** @param {string} userId @param {ResultFilters} [filters] */
+function resultsQuery(userId, filters = {}) {
+  const { lower, upper } = resultDateBounds(filters)
+  const { table = '' } = filters
+  const constraints = [
+    where('playerIds', 'array-contains', userId),
+    where('status', '==', 'closed'),
+    orderBy('closedAt', 'desc'),
   ]
+  if (lower || upper) constraints.push(where('closedAt', '>=', lower || new Date('0001-01-01T00:00:00Z')))
+  if (upper) constraints.push(where('closedAt', '<', upper))
+  if (table.startsWith('group:')) constraints.push(where('groupId', '==', table.slice(6)))
+  if (table.startsWith('place:')) constraints.push(where('location', '==', table.slice(6)))
+  if (table === 'none') constraints.push(where('location', '==', ''))
+  return query(collection(db, 'sessions'), ...constraints)
 }
 
-const documents = (snapshot) => snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
-
-export async function getPlayerStats(userId) {
-  const snapshots = await Promise.all(statsQueries(userId).map((q) => getDocs(q)))
-  return summarizePlayerResults(buildPlayerResults(userId, ...snapshots.map(documents)))
+/**
+ * @param {string} userId
+ * @param {import('firebase/firestore').QuerySnapshot} snapshot
+ */
+async function buildPage(userId, snapshot, count = pageSize) {
+  const docs = snapshot.docs.slice(0, count)
+  const rows = []
+  // Keep legacy 'in' queries bounded when the live window spans multiple pages.
+  for (let offset = 0; offset < docs.length; offset += pageSize) {
+    const sessions = docs.slice(offset, offset + pageSize).map((doc) =>
+      /** @type {ResultSession} */ ({ ...doc.data(), id: doc.id }))
+    const ids = sessions.filter((session) => !storedPlayerResult(session, userId)).map((session) => session.id)
+    const [buys, outs, exits] = ids.length ? await Promise.all(movements.map(async (name) => {
+      const q = query(collection(db, name), where('playerId', '==', userId), where('sessionId', 'in', ids))
+      return (await getDocsFromServer(q)).docs.map((doc) => doc.data())
+    })) : []
+    rows.push(...buildPlayerResults(userId, sessions,
+      /** @type {Buyin[]} */ (buys), /** @type {Cashout[]} */ (outs), /** @type {EarlyExit[]} */ (exits)))
+  }
+  return { rows, cursor: snapshot.size > count ? docs.at(-1) ?? null : null }
 }
 
-// Apply filters and pagination only after loading all personal results.
-export function listenPlayerStats(userId, callback, onError) {
-  const data = new Array(4)
-  const ready = new Set()
-  let failed = false
-  const unsubscribe = statsQueries(userId).map((q, index) => onSnapshot(q, (snapshot) => {
-    data[index] = documents(snapshot)
-    ready.add(index)
-    if (ready.size === 4 && !failed) callback(summarizePlayerResults(buildPlayerResults(userId, ...data)))
+/**
+ * @param {string} userId
+ * @param {ResultFilters} filters
+ * @param {(page: ResultPage) => void} onPage
+ * @param {ErrorHandler} onError
+ */
+export function listenPlayerResults(userId, filters, onPage, onError, count = pageSize) {
+  const q = query(resultsQuery(userId, filters), limit(count + 1))
+  let revision = 0
+  const stop = onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {
+    if (snapshot.metadata.fromCache && count > pageSize) return
+    const request = ++revision
+    buildPage(userId, snapshot, count).then((page) => {
+      if (request === revision) onPage(page)
+    }).catch((error) => {
+      if (request === revision) onError(error)
+    })
   }, (error) => {
-    failed = true
-    onError?.(error)
-  }))
-  return () => unsubscribe.forEach((stop) => stop())
+    revision++
+    onError(error)
+  })
+  return () => {
+    revision++
+    stop()
+  }
+}
+
+/** @param {string} userId @param {ResultFilters} filters @param {ResultPage['cursor']} [cursor] */
+export async function getPlayerResultsPage(userId, filters, cursor) {
+  const base = resultsQuery(userId, filters)
+  const q = cursor ? query(base, startAfter(cursor), limit(pageSize + 1)) : query(base, limit(pageSize + 1))
+  return buildPage(userId, await getDocsFromServer(q))
+}
+
+/** @param {string} userId @param {ResultFilters} filters @param {ResultPage | null} [firstPage] */
+export async function getAllPlayerResults(userId, filters, firstPage, isCurrent = () => true) {
+  let page = firstPage || await getPlayerResultsPage(userId, filters)
+  const rows = [...page.rows]
+  while (page.cursor && isCurrent()) {
+    page = await getPlayerResultsPage(userId, filters, page.cursor)
+    rows.push(...page.rows)
+  }
+  return rows
+}
+
+/** @param {string} userId */
+export async function getResultTables(userId) {
+  await ensureIndex(userId)
+  const snapshot = await getDocsFromServer(collection(db, 'users', userId, 'resultMonths'))
+  return tableOptions(filterMonthlyResults(documents(snapshot), {}))
+}
+
+/** @param {string} userId */
+async function ensureIndex(userId, current = () => true) {
+  const state = await getDocFromServer(doc(db, 'users', userId, 'resultIndex', 'state'))
+  if (state.data()?.ready) return
+  const prepare = httpsCallable(functions, 'preparePlayerResults')
+  while (current()) {
+    const { data } = await prepare()
+    if (/** @type {{ready: boolean}} */ (data).ready) return
+  }
+}
+
+/**
+ * @param {string} userId
+ * @param {ResultFilters} filters
+ * @param {(rows: ResultRow[]) => void} onRows
+ * @param {ErrorHandler} onError
+ */
+export function listenMonthlyResults(userId, filters, onRows, onError) {
+  let active = true
+  /** @type {(() => void) | undefined} */
+  let stop
+  ensureIndex(userId, () => active).then(() => {
+    if (!active) return
+    const bounds = []
+    if (filters.from || filters.to) {
+      bounds.push(where(documentId(), '>=', filters.from?.slice(0, 7) || '0001-01'))
+      bounds.push(where(documentId(), '<=', filters.to?.slice(0, 7) || '9999-12'))
+    }
+    const months = query(collection(db, 'users', userId, 'resultMonths'), ...bounds)
+    stop = onSnapshot(months, { includeMetadataChanges: true }, (snapshot) => {
+      if (!snapshot.metadata.fromCache) onRows(filterMonthlyResults(documents(snapshot), filters))
+    }, onError)
+  }).catch((cause) => {
+    if (active) onError(cause)
+  })
+  return () => {
+    active = false
+    stop?.()
+  }
 }

@@ -1,5 +1,6 @@
 export const MAX_CASHOUT_AMOUNT = 100_000_000
 
+/** @param {{ amounts: Record<string, number|string>, playerIds: string[], expectedTotal: number, mode?: string, playerId?: string }} options @returns {{ok: true, amounts: Record<string, number>, adjustments: {id: string, amount: number}[], reason?: never} | {ok: false, reason: string, amounts?: never, adjustments?: never}} */
 export function reconcileCashoutAmounts({ amounts, playerIds, expectedTotal, mode, playerId }) {
   const normalized = Object.fromEntries(playerIds.map((id) => [id, Number(amounts[id])]))
   const total = Object.values(normalized).reduce((sum, amount) => sum + amount, 0)
@@ -17,7 +18,7 @@ export function reconcileCashoutAmounts({ amounts, playerIds, expectedTotal, mod
   ]))
 
   if (mode === 'single') {
-    if (!playerIds.includes(playerId) || capacities[playerId] < remaining) {
+    if (!playerId || !playerIds.includes(playerId) || capacities[playerId] < remaining) {
       return { ok: false, reason: 'Ese jugador no puede absorber toda la diferencia' }
     }
     normalized[playerId] += direction * remaining

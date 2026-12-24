@@ -1,17 +1,23 @@
 <script>
+  import { tick } from 'svelte'
   import { replaceCashouts } from '../lib/services/cashoutService.js'
   import { MAX_CASHOUT_AMOUNT, reconcileCashoutAmounts } from '../lib/utils/cashoutAdjustment.js'
   import { userFacingError } from '../lib/utils/errors.js'
   import ClosingProgress from './ClosingProgress.svelte'
 
-  let { sessionId, players, draft = [], cashouts = [], edits = $bindable({}), expectedTotal, disabled = false, onDone } = $props()
+  /** @type {{sessionId: string, players: Player[], draft?: Cashout[], cashouts?: Cashout[], edits?: Record<string, number|string>, expectedTotal: number, disabled?: boolean, saveDisabled?: boolean, onDone?: () => void}} */
+  let { sessionId, players, draft = [], cashouts = [], edits = $bindable({}), expectedTotal, disabled = false, saveDisabled = false, onDone } = $props()
   let saving = $state(false)
   let error = $state('')
   let resolutionMode = $state('')
   let responsiblePlayerId = $state('')
   let reviewing = $state(false)
+  /** @type {HTMLElement} */
+  let stepHeading
 
+  /** @param {Player} player */
   const playerId = (player) => player.userId || player.playerId || player.displayName
+  /** @param {Player} player */
   const playerLabel = (player) => `Lugar ${player.seatNumber || '—'} · ${player.displayName}`
 
   let amounts = $derived.by(() => {
@@ -28,15 +34,16 @@
 
   let playerIds = $derived(players.map(playerId))
   let totalCashouts = $derived(
-    Object.values(amounts).reduce((sum, amount) => sum + (Number(amount) || 0), 0)
+    Object.values(amounts).map(Number).reduce((sum, amount) => sum + (amount || 0), 0)
   )
-  let allValid = $derived(players.every((player) => {
-    const id = playerId(player)
-    const raw = amounts[id]
+  /** @param {unknown} raw */
+  function validAmount(raw) {
     const value = Number(raw)
     return raw !== undefined && raw !== ''
       && Number.isSafeInteger(value) && value >= 0 && value <= MAX_CASHOUT_AMOUNT
-  }))
+  }
+
+  let allValid = $derived(players.every((player) => validAmount(amounts[playerId(player)])))
   let missingPlayers = $derived(players.filter((player) => {
     const raw = amounts[playerId(player)]
     return raw === undefined || raw === ''
@@ -50,6 +57,7 @@
       ? amount + difference <= MAX_CASHOUT_AMOUNT
       : amount >= Math.abs(difference)
   }))
+  /** @type {ReturnType<typeof reconcileCashoutAmounts>} */
   let reconciliation = $derived(allValid
     ? reconcileCashoutAmounts({
         amounts,
@@ -67,21 +75,26 @@
     }
   })
 
+  /** @param {boolean} next */
+  async function changeStep(next) {
+    reviewing = next
+    await tick()
+    stepHeading?.focus()
+  }
+
+  /** @param {SubmitEvent} event */
   async function handleSubmit(event) {
     event.preventDefault()
     if (disabled || saving) return
     if (!reviewing) {
-      if (allValid) reviewing = true
+      if (allValid) await changeStep(true)
       return
     }
-    if (!canSubmit) return
+    if (!canSubmit || !reconciliation.ok || saveDisabled) return
     saving = true
     error = ''
     try {
-      const normalized = balanced
-        ? Object.fromEntries(Object.entries(amounts).map(([id, amount]) => [id, Number(amount)]))
-        : reconciliation.amounts
-      await replaceCashouts({ sessionId, amounts: normalized })
+      await replaceCashouts({ sessionId, amounts: reconciliation.amounts })
       onDone?.()
     } catch (cause) {
       error = userFacingError(cause, 'No se pudieron guardar los cash-outs')
@@ -90,6 +103,7 @@
     }
   }
 
+  /** @param {string} id @param {string} value */
   function setAmount(id, value) {
     edits = { ...edits, [id]: value }
   }
@@ -97,16 +111,16 @@
 
 <ClosingProgress step={reviewing ? 2 : 1} />
 <form class="cashout-form" onsubmit={handleSubmit}>
-  <h3>{reviewing ? 'Revisá los montos antes de liquidar' : 'Fichas finales de cada jugador'}</h3>
+  <h3 bind:this={stepHeading} tabindex="-1">{reviewing ? 'Revisá los montos antes de liquidar' : 'Fichas finales de cada jugador'}</h3>
   <p class="hint">{reviewing ? 'Comprobá los importes y resolvé cualquier diferencia con el pozo.' : 'Ingresá el valor en pesos de las fichas de cada jugador, incluido cero.'}</p>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <div class="balance" class:balanced>
-    <span>Ingresado <strong>${totalCashouts.toLocaleString()}</strong></span>
-    <span>Pozo <strong>${expectedTotal.toLocaleString()}</strong></span>
+    <span>Ingresado <strong>${totalCashouts.toLocaleString('es-AR')}</strong></span>
+    <span>Pozo <strong>${expectedTotal.toLocaleString('es-AR')}</strong></span>
   </div>
   {#if reviewing && allValid && !balanced}
     <p class="difference" role="status">
-      {difference > 0 ? `Faltan $${difference.toLocaleString()}` : `Sobran $${Math.abs(difference).toLocaleString()}`}
+      {difference > 0 ? `Faltan $${difference.toLocaleString('es-AR')}` : `Sobran $${Math.abs(difference).toLocaleString('es-AR')}`}
     </p>
     <fieldset class="resolution">
       <legend>¿Cómo querés resolver la diferencia?</legend>
@@ -130,10 +144,10 @@
       {/if}
       {#if reconciliation.ok && reconciliation.adjustments.length > 0}
         <div class="preview" role="status">
-          <strong>Ajuste que se aplicará:</strong>
+          <strong>Ajuste que se aplicará</strong>
           {#each reconciliation.adjustments as adjustment}
             {@const player = players.find((item) => playerId(item) === adjustment.id)}
-            <span>{player?.displayName}: {adjustment.amount > 0 ? '+' : '−'}${Math.abs(adjustment.amount).toLocaleString()}</span>
+            <span>{player?.displayName}: {adjustment.amount > 0 ? '+' : '−'}${Math.abs(adjustment.amount).toLocaleString('es-AR')}</span>
           {/each}
         </div>
       {:else if !reconciliation.ok}
@@ -149,13 +163,18 @@
       {/each}
     </div>
     {#if balanced}<p class="ready" role="status">Los montos coinciden con el pozo. Ya podés calcular la liquidación.</p>{/if}
-    <button type="button" class="edit-amounts" onclick={() => reviewing = false} disabled={saving || disabled}>Volver a los montos</button>
+    <button type="button" class="edit-amounts" onclick={() => changeStep(false)} disabled={saving || disabled}>Volver a los montos</button>
   {:else}
-    <p class="hint" role="status">
-      {missingPlayers.length > 0 ? `Falta completar: ${missingPlayers.map((player) => player.displayName).join(', ')}.` : allValid ? 'Todos los montos están completos. Continuá para revisar el balance.' : 'Revisá los montos: deben ser enteros entre $0 y $100.000.000.'}
+    <p class="hint" id="cashout-entry-status" role="status">
+      {missingPlayers.length > 0
+        ? `${players.length - missingPlayers.length} de ${players.length} montos ingresados.`
+        : allValid
+          ? 'Todos los montos están completos. Continuá para revisar el balance.'
+          : 'Revisá los montos. Ingresá valores enteros entre $0 y $100.000.000.'}
     </p>
     {#each players as player}
     {@const id = playerId(player)}
+    {@const invalid = amounts[id] !== '' && amounts[id] !== undefined && !validAmount(amounts[id])}
     <div class="field">
       <label for="cashout-{id}">{playerLabel(player)}</label>
       <input
@@ -168,13 +187,19 @@
         step="1"
         inputmode="numeric"
         placeholder="0"
+        aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? 'cashout-entry-status' : undefined}
         disabled={disabled || saving}
         required
       />
     </div>
     {/each}
   {/if}
-  <button type="submit" disabled={!(reviewing ? canSubmit : allValid) || saving || disabled}>
+  {#if reviewing && saveDisabled && !disabled}
+    <p class="hint" id="cashout-save-status" role="status">Podés seguir revisando los montos. Para guardar, esperá que la partida vuelva a estar sincronizada.</p>
+  {/if}
+  <button type="submit" disabled={!(reviewing ? canSubmit && !saveDisabled : allValid) || saving || disabled}
+    aria-describedby={reviewing && saveDisabled && !disabled ? 'cashout-save-status' : !reviewing ? 'cashout-entry-status' : undefined}>
     {saving ? 'Guardando...' : !reviewing ? 'Revisar diferencias' : balanced ? 'Calcular liquidación' : 'Aplicar ajuste y calcular liquidación'}
   </button>
 </form>
@@ -195,7 +220,8 @@
   .resolution-error { margin: 0; color: var(--danger); font-size: 0.85rem; }
   .field { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
   .field label { min-width: 0; flex: 1; overflow-wrap: anywhere; font-size: 0.95rem; font-weight: 600; }
-  .field input { min-width: 0; flex: 0 0 130px; width: 130px; padding: 0.55rem; border: 1px solid var(--border); border-radius: var(--radius-sm); text-align: right; }
+  .field input { min-width: 0; min-height: 44px; flex: 0 1 130px; width: min(130px, 48%); padding: 0.55rem; border: 1px solid var(--border); border-radius: var(--radius-sm); text-align: right; }
+  .field input[aria-invalid="true"] { border-color: var(--danger); }
   button { min-height: 46px; padding: 0.65rem; background: var(--accent); color: white; border: none; border-radius: var(--radius-sm); font-weight: 700; font-size: 0.95rem; }
   button:hover { background: var(--accent-hover); }
   button:disabled { opacity: 0.55; }

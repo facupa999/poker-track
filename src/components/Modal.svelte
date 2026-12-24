@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
 
   let { title, onClose, closeDisabled = false, children } = $props()
+  /** @type {HTMLElement} */
   let dialog
   const titleId = `modal-${crypto.randomUUID()}`
 
@@ -12,10 +13,11 @@
     queueMicrotask(() => dialog?.focus())
     return () => {
       document.body.style.overflow = previousOverflow
-      previousFocus?.focus?.()
+      if (previousFocus instanceof HTMLElement) previousFocus.focus()
     }
   })
 
+  /** @param {KeyboardEvent} event */
   function handleKeydown(event) {
     if (event.key === 'Escape' && !closeDisabled) {
       event.preventDefault()
@@ -26,7 +28,7 @@
 
     const focusable = [...dialog.querySelectorAll(
       'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
-    )].filter((element) => !element.matches(':disabled') && element.tabIndex >= 0 && element.getClientRects().length > 0)
+    )].filter((element) => element instanceof HTMLElement).filter((element) => !element.matches(':disabled') && element.tabIndex >= 0 && element.getClientRects().length > 0)
     if (focusable.length === 0) {
       event.preventDefault()
       dialog.focus()
@@ -34,7 +36,7 @@
     }
     const first = focusable[0]
     const last = focusable[focusable.length - 1]
-    if (!focusable.includes(document.activeElement)) {
+    if (!(document.activeElement instanceof HTMLElement) || !focusable.includes(document.activeElement)) {
       event.preventDefault()
       const target = event.shiftKey ? last : first
       target.focus()

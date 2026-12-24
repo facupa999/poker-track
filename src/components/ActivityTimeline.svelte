@@ -4,6 +4,7 @@
   import { timestampMillis } from '../lib/utils/playerStats.js'
   let { session, buyins, cashouts, earlyExits, advancePayments, settlements } = $props()
   let open = $state(false)
+  /** @type {ActivityEvent[]} */
   let events = $state([])
   let loading = $state(true)
   let error = $state('')
@@ -25,6 +26,7 @@
       loading = false
     })
   })
+  /** @param {DateValue} value */
   function date(value) {
     const millis = timestampMillis(value)
     return millis === null ? 'Fecha no registrada' : new Intl.DateTimeFormat('es-AR', {

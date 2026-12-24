@@ -1,42 +1,54 @@
 <script>
   import { push } from 'svelte-spa-router'
-  import { auth } from '../lib/auth.js'
-  import { listenPlayerStats } from '../lib/services/statsService.js'
-  import { filterPlayerResults, summarizePlayerResults } from '../lib/utils/playerStats.js'
+  import { requireUser } from '../lib/auth.js'
+  import { listenMonthlyResults } from '../lib/services/statsService.js'
+  import { summarizePlayerResults } from '../lib/utils/playerStats.js'
+  import { userFacingError } from '../lib/utils/errors.js'
   import ResultFilters from '../components/ResultFilters.svelte'
+  import ResultDownloadButton from '../components/ResultDownloadButton.svelte'
   import ResultsChart from '../components/ResultsChart.svelte'
   import MobileNav from '../components/MobileNav.svelte'
 
+  /** @type {ResultRow[]} */
   let sessions = $state([])
   let from = $state('')
   let to = $state('')
-  let location = $state('')
+  let table = $state('')
+  let filters = $derived({ from, to, table })
+  let invalidDates = $derived(Boolean(from && to && from > to))
   let visibleLimit = $state(25)
-  let stats = $derived(summarizePlayerResults(filterPlayerResults(sessions, { from, to, location })))
+  let stats = $derived(summarizePlayerResults(sessions))
   let loading = $state(true)
   let loadError = $state('')
   let retryVersion = $state(0)
 
   $effect(() => {
     retryVersion
-    loading = true
+    const selected = filters
+    loading = !invalidDates
     loadError = ''
-    return listenPlayerStats(auth.currentUser.uid, (data) => {
-      sessions = data.sessions
+    sessions = []
+    visibleLimit = 25
+    if (invalidDates) return
+
+    return listenMonthlyResults(requireUser().uid, selected, (rows) => {
+      sessions = rows
       loading = false
-    }, () => {
-      loadError = 'Error al cargar las estadísticas'
+      loadError = ''
+    }, (cause) => {
+      loadError = userFacingError(cause, 'No se pudieron cargar las estadísticas')
       loading = false
     })
   })
-  $effect(() => { from; to; location; visibleLimit = 25 })
 
+  /** @param {number|null} number */
   function format(number) {
-    return (number < 0 ? '−' : '') + '$' + Math.abs(Number(number)).toLocaleString('es-AR')
+    return (Number(number) < 0 ? '−' : '') + '$' + Math.abs(Number(number)).toLocaleString('es-AR')
   }
 
+  /** @param {number|null} number */
   function netClass(number) {
-    return number > 0 ? 'pos' : number < 0 ? 'neg' : ''
+    return Number(number) > 0 ? 'pos' : Number(number) < 0 ? 'neg' : ''
   }
 </script>
 
@@ -47,23 +59,27 @@
   </header>
 
   <main>
+    <ResultFilters {sessions} bind:from bind:to bind:table />
     {#if loadError}
       <div class="error" role="alert">
         <p>{loadError}</p>
         <button onclick={() => retryVersion++}>Reintentar</button>
       </div>
     {:else if loading}
-      <p class="status" aria-live="polite">Cargando...</p>
-    {:else if sessions.length === 0}
-      <p class="status">Todavía no hay sesiones cerradas</p>
-    {:else}
-      <ResultFilters {sessions} bind:from bind:to bind:location />
-      {#if stats.sessionsPlayed === 0}<p class="status" role="status">No hay partidas para estos filtros.</p>{/if}
+      <p class="status" role="status">Calculando las estadísticas del período…</p>
+    {:else if sessions.length === 0 && !invalidDates}
+      <p class="status" role="status">{from || to || table ? 'No hay partidas para estos filtros.' : 'Todavía no hay partidas cerradas.'}</p>
+    {:else if !invalidDates}
+      <ResultDownloadButton {filters} rows={sessions} />
       <div class="summary">
         <div class="stat-card"><span class="stat-label">Partidas jugadas</span><span class="stat-value">{stats.sessionsPlayed}</span></div>
         <div class="stat-card"><span class="stat-label">Ganadas</span><span class="stat-value pos">{stats.profitableSessions}</span></div>
         <div class="stat-card"><span class="stat-label">Total compras</span><span class="stat-value">{format(stats.totalBuyins)}</span></div>
         <div class="stat-card"><span class="stat-label">Total cash-outs</span><span class="stat-value">{format(stats.totalCashouts)}</span></div>
+        <div class="stat-card">
+          <span class="stat-label">Mediana por partida</span>
+          <span class="stat-value {netClass(stats.medianNet)}">{format(stats.medianNet)}</span>
+        </div>
         <div class="stat-card total"><span class="stat-label">Resultado neto</span><span class="stat-value {netClass(stats.totalNet)}">{format(stats.totalNet)}</span></div>
       </div>
 
@@ -75,7 +91,7 @@
           <button class="session-row" onclick={() => push(`/session/${session.sessionId}`)}>
             <span class="row-name">{session.sessionName}</span>
             <span class="row-meta">
-              {session.players} jugadores{session.sessionLocation ? ` · ${session.sessionLocation}` : ''}
+              {session.players} jugadores{session.groupName ? ` · ${session.groupName}` : ''}{session.sessionLocation ? ` · ${session.sessionLocation}` : ''}
             </span>
             <span class="metric"><small>Compras</small><span>{format(session.buyins)}</span></span>
             <span class="metric"><small>Cash-out</small><span>{format(session.cashouts)}</span></span>
@@ -104,7 +120,7 @@
   .stat-card.total { grid-column: span 2; background: linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 75%, var(--success))); color: white; border-color: transparent; }
   .stat-label { font-size: 0.82rem; color: var(--text-secondary); }
   .stat-card.total .stat-label { color: rgba(255,255,255,0.8); }
-  .stat-value { font-size: clamp(1.25rem, 3vw, 1.7rem); font-weight: 780; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .stat-value { font-size: clamp(1.25rem, 3vw, 1.7rem); font-weight: 780; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .pos { color: var(--success); }
   .neg { color: var(--danger); }
   .stat-card.total .pos { color: #bbf7d0; }
@@ -114,7 +130,7 @@
   .session-row { display: grid; grid-template-columns: minmax(120px, 1fr) auto repeat(3, minmax(85px, auto)); gap: 0.75rem; align-items: center; width: 100%; padding: 0.95rem 1rem; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); text-align: left; }
   .session-row:hover { border-color: color-mix(in srgb, var(--link) 45%, var(--border)); box-shadow: var(--shadow); }
   .row-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .row-meta { color: var(--text-secondary); font-size: 0.78rem; }
+  .row-meta { color: var(--text-secondary); font-size: 0.78rem; overflow-wrap: anywhere; }
   .metric { display: flex; flex-direction: column; align-items: flex-end; gap: 0.1rem; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
   .metric small { color: var(--text-secondary); font-size: 0.75rem; }
   .metric.net { font-weight: 700; }

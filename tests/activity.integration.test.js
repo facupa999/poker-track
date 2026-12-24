@@ -12,7 +12,7 @@ beforeAll(async () => {
   db = requireFunctions('firebase-admin/firestore').getFirestore()
 })
 
-const call = (name, userId, data) => handlers[name].run({ auth: { uid: userId }, app: { appId: 'test' }, data })
+const call = (name, userId, data, token) => handlers[name].run({ auth: { uid: userId, token }, app: { appId: 'test' }, data })
 async function fixture(status = 'active') {
   const id = randomUUID()
   const admin = `admin-${id}`
@@ -29,6 +29,33 @@ async function fixture(status = 'active') {
 const events = async (fixture) => (await fixture.sessionRef.collection('activity').get()).docs.map((doc) => doc.data())
 
 describe('operaciones con cronología atómica', () => {
+  it('permite administrar compras y cerrar la partida con el rol global desde afuera de la mesa', async () => {
+    const f = await fixture()
+    const actor = `global-${f.id}`
+    const token = { globalAdmin: true }
+    const purchase = { sessionId: f.id, playerId: f.player, amount: 4000, globalAdmin: true }
+    await expect(call('createBuyin', actor, purchase)).rejects.toMatchObject({ code: 'permission-denied' })
+    const { buyinId } = await call('createBuyin', actor, purchase, token)
+    await call('cancelBuyin', actor, { buyinId, reason: 'Duplicada' }, token)
+    await call('createBuyin', actor, purchase, token)
+    await call('setSessionStage', actor, { sessionId: f.id, stage: 'cashout' }, token)
+    await call('replaceCashouts', actor, { sessionId: f.id, amounts: { [f.admin]: 4000, [f.player]: 0, [f.other]: 0 } }, token)
+    await call('finalizeSession', actor, { sessionId: f.id }, token)
+    expect((await f.sessionRef.get()).data()).toMatchObject({ status: 'closed', adminId: f.admin, closedBy: actor })
+    const settlements = await db.collection('settlements').where('sessionId', '==', f.id).get()
+    await call('setSettlementStatus', actor, { settlementId: settlements.docs[0].id, status: 'paid' }, token)
+    expect((await settlements.docs[0].ref.get()).data()).toMatchObject({ status: 'paid', updatedBy: actor })
+  })
+
+  it('acepta propuestas de miembros sin rol y fija su autor y estado en el servidor', async () => {
+    const actor = randomUUID()
+    await expect(call('submitSuggestion', actor, { title: ' ', description: 'Detalle' })).rejects.toMatchObject({ code: 'invalid-argument' })
+    await call('submitSuggestion', actor, { title: ' Idea ', description: ' Detalle ', authorId: 'otro', status: 'implemented' })
+    const results = await db.collection('suggestions').where('authorId', '==', actor).get()
+    expect(results.docs.map((item) => item.data())).toEqual([
+      { authorId: actor, title: 'Idea', description: 'Detalle', status: 'pending', createdAt: expect.anything() },
+    ])
+  })
   it('guarda autor, fecha y motivo de compras; los intentos fallidos no agregan eventos', async () => {
     const f = await fixture()
     const { buyinId, status } = await call('createBuyin', f.player, { sessionId: f.id, amount: 4000 })

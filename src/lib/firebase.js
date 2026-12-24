@@ -45,6 +45,7 @@ export const auth = getAuth(app)
 export const functions = getFunctions(app)
 export const storage = getStorage(app)
 
+/** @type {import('firebase/messaging').Messaging | null} */
 let messagingInstance = null
 
 export async function getMessagingInstance() {

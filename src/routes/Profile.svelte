@@ -1,16 +1,17 @@
 <script>
   import { onDestroy } from 'svelte'
   import { push } from 'svelte-spa-router'
-  import { auth, getPrivateProfile, logout, saveProfile } from '../lib/auth.js'
+  import { auth, getPrivateProfile, logout, saveProfile, requireUser } from '../lib/auth.js'
   import { storage } from '../lib/firebase.js'
   import { deleteObject, getBlob, ref, uploadBytes } from 'firebase/storage'
   import MobileNav from '../components/MobileNav.svelte'
   import { enableNotifications, notificationsAreReady } from '../lib/notifications.js'
   import { getTheme, toggleTheme } from '../lib/theme.js'
-  import { userFacingError } from '../lib/utils/errors.js'
+  import { errorCode, userFacingError } from '../lib/utils/errors.js'
 
   let displayName = $state(auth.currentUser?.displayName || '')
   let photoURL = $state('')
+  /** @type {File | null} */
   let selectedFile = $state(null)
   let storedPreview = $state('')
   let selectedPreview = $state('')
@@ -26,8 +27,9 @@
   let settingsMessage = $state('')
   let settingsError = $state(false)
 
-  const avatarRef = () => ref(storage, `avatars/${auth.currentUser.uid}/profile`)
+  const avatarRef = () => ref(storage, `avatars/${requireUser().uid}/profile`)
 
+  /** @param {string} url */
   function revokePreview(url) {
     if (url?.startsWith('blob:')) URL.revokeObjectURL(url)
   }
@@ -37,6 +39,7 @@
     selectedPreview = ''
   }
 
+  /** @param {string} url */
   function setStoredPreview(url) {
     revokePreview(storedPreview)
     storedPreview = url
@@ -52,7 +55,7 @@
     let cancelled = false
     async function loadProfile() {
       try {
-        const profile = await getPrivateProfile(auth.currentUser.uid)
+        const profile = await getPrivateProfile(requireUser().uid)
         if (cancelled) return
         displayName = profile?.displayName || auth.currentUser?.displayName || ''
         if (profile?.hasPhoto || profile?.photoURL) {
@@ -62,7 +65,7 @@
             hasStoredPhoto = true
             setStoredPreview(URL.createObjectURL(blob))
           } catch (cause) {
-            if (cause.code !== 'storage/object-not-found') throw cause
+            if (errorCode(cause) !== 'storage/object-not-found') throw cause
             hasStoredPhoto = false
           }
         }
@@ -77,6 +80,7 @@
   })
 
   $effect(() => {
+    /** @param {WindowEventMap['pokertrack:notification-state']} event */
     const handler = (event) => {
       if (event.detail?.userId === auth.currentUser?.uid) notificationsReady = event.detail.ready
     }
@@ -84,6 +88,7 @@
     return () => window.removeEventListener('pokertrack:notification-state', handler)
   })
 
+  /** @param {Event & {currentTarget: HTMLInputElement}} event */
   function handleFile(event) {
     const file = event.currentTarget.files?.[0]
     error = ''
@@ -107,6 +112,7 @@
     photoURL = selectedPreview
   }
 
+  /** @param {SubmitEvent} event */
   async function handleSave(event) {
     event.preventDefault()
     if (saving) return
@@ -142,7 +148,7 @@
     let deleted = false
     try {
       try { await deleteObject(avatarRef()) } catch (cause) {
-        if (cause.code !== 'storage/object-not-found') throw cause
+        if (errorCode(cause) !== 'storage/object-not-found') throw cause
       }
       deleted = true
       await saveProfile({ displayName, hasPhoto: false })
@@ -171,7 +177,7 @@
     settingsMessage = ''
     settingsError = false
     try {
-      await enableNotifications(auth.currentUser.uid)
+      await enableNotifications(requireUser().uid)
       notificationsReady = true
       settingsMessage = 'Notificaciones activadas en este dispositivo.'
     } catch (cause) {
@@ -246,6 +252,10 @@
         >
           <span>Notificaciones</span>
           <strong>{enablingNotifications ? 'Activando...' : notificationsReady ? 'Revalidar' : 'Activar'}</strong>
+        </button>
+        <button type="button" class="setting-row" onclick={() => push('/suggestions')}>
+          <span>Proponer una mejora</span>
+          <strong aria-hidden="true">→</strong>
         </button>
         <button type="button" class="setting-row logout-button" onclick={handleLogout}>
           <span>Cerrar sesión</span>

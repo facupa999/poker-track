@@ -15,8 +15,10 @@
   const History = wrap({ asyncComponent: () => import('./routes/History.svelte') })
   const Stats = wrap({ asyncComponent: () => import('./routes/Stats.svelte') })
   const Profile = wrap({ asyncComponent: () => import('./routes/Profile.svelte') })
+  const Suggestions = wrap({ asyncComponent: () => import('./routes/Suggestions.svelte') })
+  const Invite = wrap({ asyncComponent: () => import('./routes/Invite.svelte') })
 
-  let user = $state(null)
+  let user = $state(/** @type {import('firebase/auth').User | null} */ (null))
   let loading = $state(true)
 
   initTheme()
@@ -57,6 +59,9 @@
     '/history': user ? History : Login,
     '/stats': user ? Stats : Login,
     '/profile': user ? Profile : Login,
+    '/suggestions': user ? Suggestions : Login,
+    '/invite/:kind/:token/register': user ? Invite : Register,
+    '/invite/:kind/:token': user ? Invite : Login,
     '*': NotFound,
   })
 </script>

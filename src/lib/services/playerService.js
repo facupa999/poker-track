@@ -1,6 +1,7 @@
 import { db } from '../firebase.js'
 import { collection, endAt, getDocs, query, orderBy, limit, startAt } from 'firebase/firestore'
 
+/** @param {string} search */
 export async function searchPlayers(search, resultLimit = 20) {
   const term = search.trim()
   if (!term) return []

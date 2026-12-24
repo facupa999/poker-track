@@ -1,14 +1,44 @@
 # Operación y control de costos
 
+## Administrador global y propuestas
+
+El rol global usa `globalAdmin: true` en el token de Firebase Authentication. Para asignarlo a la cuenta existente `facundo.pazabella99@gmail.com`, ejecutá desde la raíz con credenciales de Application Default con permiso para administrar Firebase Authentication en el proyecto.
+
+```powershell
+npm --prefix functions run grant:global-admin -- poker-track-ebb4e
+```
+
+Después de la asignación, la cuenta debe volver a iniciar sesión para recibir el rol. Publicá Functions, Firestore Rules, índices y Hosting juntos. La vista Mesa permite al administrador global consultar partidas activas y cerradas. Las propuestas se envían desde Perfil y el administrador global puede revisar y cambiar su estado en esa misma pantalla.
+
 ## Historial y registro de movimientos
 
-Los movimientos nuevos se guardan en `sessions/{sessionId}/activity` junto con cada operación, en la misma transacción o lote. Incluyen autor, nombre visible en ese momento, fecha del servidor, importes y motivos disponibles. Solo los miembros de la partida pueden leerlos y ningún cliente puede crearlos, editarlos o borrarlos.
+Los movimientos nuevos se guardan en `sessions/{sessionId}/activity` junto con cada operación, en la misma transacción o lote. Incluyen autor, nombre visible en ese momento, fecha del servidor, importes y motivos disponibles. Los miembros de la partida y el administrador global pueden leerlos. Las escrituras pasan por Functions.
 
-Las marcas y reversiones de pago usan ahora la callable `setSettlementStatus`, con los mismos actores autorizados (admin actual, pagador o receptor), limitada a partidas cerradas. Las escrituras directas en `settlements` quedan bloqueadas para evitar cambios sin registro. Publicar Functions, Firestore Rules y Hosting como una misma entrega; no publicar solo Hosting. Las pestañas que tengan una versión antigua deberán recargarse para registrar pagos.
+Las marcas y reversiones de pago usan la callable `setSettlementStatus`, limitada a partidas cerradas. La pueden usar el administrador global, el admin de la partida, el pagador y el receptor. Las escrituras directas en `settlements` quedan bloqueadas para evitar cambios sin registro. Publicar Functions, Firestore Rules y Hosting como una misma entrega. Las pestañas que tengan una versión antigua deberán recargarse para registrar pagos.
 
 No se necesita migración de partidas antiguas: la interfaz reconstruye los hechos disponibles y señala expresamente autores o fechas faltantes. No puede recuperar cambios intermedios que nunca se almacenaron. El registro detallado comienza cuando se despliega esta versión de Functions.
 
-Historial y Estadísticas comparten cálculos y consultas personales. Los filtros se aplican al conjunto completo antes de paginar la vista; las fechas usan el día de cierre en Argentina. La curva comienza en cero para la selección filtrada y excluye partidas sin fecha, que siguen incluidas en los totales sin filtro temporal. La cronología se suscribe solo mientras está desplegada. Estas consultas completas deben revisarse si crece considerablemente el historial por usuario.
+Historial mantiene en tiempo real las páginas visibles, ordenadas por fecha de cierre. Las fechas usan el día de cierre en Argentina. El CSV incluye todo el período seleccionado. La curva comienza en cero y excluye partidas sin fecha, que siguen incluidas en los totales sin filtro temporal. La cronología se suscribe solo mientras está desplegada.
+
+### Resúmenes mensuales y reintentos
+
+Publicá Functions, reglas de Firestore, índices y Hosting en la misma entrega. El cierre actualiza los documentos privados `users/{uid}/resultMonths/{AAAA-MM}` de los jugadores registrados en la misma transacción. Una reapertura quita esa partida y la vinculación posterior de un invitado agrega su resultado. Solo la cuenta dueña puede leer esos documentos. Las partidas con fecha nula usan el documento `undated`.
+
+La primera consulta de estadísticas o de todas las mesas llama a `preparePlayerResults` para incorporar el historial existente en lotes de 25. El avance se conserva en `users/{uid}/resultIndex/state`. Si se corta la conexión, el siguiente intento retoma desde el último lote. No hace falta ejecutar una migración manual. Las siguientes consultas leen el indicador y los meses del período. Cada cierre suma una escritura por cuenta participante. Los filtros por día y mesa y la mediana se calculan con esos resúmenes.
+
+Los pagos en efectivo y las altas durante el juego conservan la clave de la operación en el navegador hasta recibir respuesta. Ante un corte, usá el botón de reintento en la misma cuenta, partida y navegador. Si el navegador impide guardar datos tanto en el almacenamiento local como en el de la pestaña, la recuperación solo dura mientras la página siga abierta. No borres los comprobantes internos de `functionEvents` durante una actualización.
+
+## Métricas de preparación, cierre y cobro
+
+Cloud Logging recibe `session_preparation_completed` con el tiempo en milisegundos entre abrir el formulario y enviarlo, y `session_close` con duración, resultado y código de error. Estas métricas omiten identificadores, nombres y montos. La preparación se mide cuando se completa un alta desde la interfaz y el tiempo registrado queda por debajo de una hora. Los reintentos de un alta ya guardada conservan una sola medición.
+
+El siguiente informe consulta las partidas que siguen cerradas, toma la liquidación del último cierre y reconstruye si había saldo pendiente 24 horas después. Solo cuenta liquidaciones con métricas emitidas desde esta versión. Requiere credenciales de lectura y no escribe datos.
+
+```powershell
+node functions/scripts/report-session-adoption.js 'ID_DEL_PROYECTO' 30
+```
+
+Las invitaciones vencen después de ocho horas. Un enlace de ingreso sirve mientras la partida esté en juego. El enlace de asiento se consume con una cuenta. Publicá Functions, Rules, índices y Hosting en la misma entrega para habilitar los enlaces, los alias y los nuevos filtros.
 
 ## App Check gradual
 

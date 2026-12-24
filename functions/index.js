@@ -36,8 +36,12 @@ import {
   potContributionDelta,
   stableDocumentId,
 } from './security.js'
-import { calculateTransfers, settlementValidationError } from './settlement.js'
+import { calculateTransfers, settlementValidationError, transferBalances, transfersForBalances } from './settlement.js'
 import { recordActivity, activityPlayer, canUpdateSettlement } from './activity.js'
+import { indexClosedSession, removeClosedSession, prepareResultIndex } from './resultIndex.js'
+import { summarizeSessionPlayers } from './playerResults.js'
+import { createSessionInvite, redeemSessionInvite } from './sessionInvites.js'
+import { readSettlementAlias, saveSettlementAlias } from './settlementAliases.js'
 
 initializeApp()
 
@@ -74,6 +78,30 @@ function isValidDocumentId(value) {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value)
 }
 
+function requestReceipt(action, actorId, requestId, data) {
+  if (requestId == null) return null
+  if (!isValidDocumentId(requestId)) throw new HttpsError('invalid-argument', 'La clave de reintento no es válida')
+  return {
+    ref: db.collection('functionEvents').doc(stableDocumentId('request', action, actorId, requestId)),
+    signature: stableDocumentId(action, JSON.stringify(data)),
+  }
+}
+
+function receiptResult(snapshot, receipt) {
+  if (!snapshot?.exists) return null
+  const data = snapshot.data()
+  if (data.signature !== receipt.signature) {
+    throw new HttpsError('invalid-argument', 'Esa clave corresponde a otra operación')
+  }
+  return data.result
+}
+
+function saveRequestReceipt(transaction, receipt, result) {
+  if (receipt) transaction.create(receipt.ref, {
+    signature: receipt.signature, result, processedAt: FieldValue.serverTimestamp(),
+  })
+}
+
 function sessionPlayer(session, playerId) {
   return (session.players || []).find((player) => playerKey(player) === playerId)
 }
@@ -82,8 +110,12 @@ function updateSessionPlayer(players, playerId, updates) {
   return (players || []).map((player) => playerKey(player) === playerId ? { ...player, ...updates } : player)
 }
 
-function assertCurrentAdmin(session, userId, message = 'Solo el admin puede realizar esta acción') {
-  if (currentAdminId(session) !== userId) throw new HttpsError('permission-denied', message)
+function canManageSession(session, actor) {
+  return actor.token?.globalAdmin === true || currentAdminId(session) === actor.uid
+}
+
+function assertCurrentAdmin(session, actor, message = 'Solo el admin puede realizar esta acción') {
+  if (!canManageSession(session, actor)) throw new HttpsError('permission-denied', message)
 }
 
 function assertSessionOpenForPlay(session) {
@@ -151,15 +183,19 @@ async function canonicalizePlayers(requestedPlayers, creatorUid) {
   }
 
   const registeredIds = [...new Set([
-    creatorUid,
+    ...(creatorUid ? [creatorUid] : []),
     ...descriptors.filter((player) => player.kind === 'registered').map((player) => player.userId),
   ])]
-  const authResult = await firebaseAuth.getUsers(registeredIds.map((uid) => ({ uid })))
+  const authResult = registeredIds.length
+    ? await firebaseAuth.getUsers(registeredIds.map((uid) => ({ uid })))
+    : { users: [], notFound: [] }
   if (authResult.notFound.length > 0) {
     throw new HttpsError('invalid-argument', 'Uno de los jugadores registrados ya no existe')
   }
   const authUsers = new Map(authResult.users.map((user) => [user.uid, user]))
-  const profileSnaps = await db.getAll(...registeredIds.map((uid) => db.collection('publicProfiles').doc(uid)))
+  const profileSnaps = registeredIds.length
+    ? await db.getAll(...registeredIds.map((uid) => db.collection('publicProfiles').doc(uid)))
+    : []
   const profiles = new Map(profileSnaps.filter((snap) => snap.exists).map((snap) => [snap.id, snap.data()]))
   const registeredPlayers = new Map(registeredIds.map((uid) => [uid, {
     userId: uid,
@@ -167,7 +203,7 @@ async function canonicalizePlayers(requestedPlayers, creatorUid) {
   }]))
 
   return uniquePlayers([
-    registeredPlayers.get(creatorUid),
+    ...(creatorUid ? [registeredPlayers.get(creatorUid)] : []),
     ...descriptors
       .filter((player) => player.kind === 'registered' && player.userId !== creatorUid)
       .map((player) => registeredPlayers.get(player.userId)),
@@ -238,12 +274,20 @@ export const createSession = onCall(CALLABLE_OPTIONS, async (request) => {
   await protectCallable(request, 'createSession')
   const hostName = normalizeHostName(request.data?.hostName)
   const requestedPlayers = Array.isArray(request.data?.players) ? request.data.players : []
+  const groupName = typeof request.data?.groupName === 'string' ? request.data.groupName.trim().replace(/\s+/g, ' ') : ''
+  if (groupName.length > 60) throw new HttpsError('invalid-argument', 'El nombre de la mesa admite hasta 60 caracteres')
+  const groupId = groupName ? stableDocumentId('group', request.auth.uid, groupName.toLocaleLowerCase('es-AR')) : ''
+  const groupRef = groupId ? db.collection('groups').doc(groupId) : null
+  const receipt = requestReceipt('createSession', request.auth.uid, request.data?.requestId, { hostName, requestedPlayers, groupName })
   if (hostName.length > MAX_HOST_NAME_LENGTH) {
     throw new HttpsError('invalid-argument', 'Los datos de la partida no son válidos')
   }
   if (requestedPlayers.length > 49) {
     throw new HttpsError('invalid-argument', 'La partida admite hasta 50 jugadores')
   }
+
+  const previous = receipt && receiptResult(await receipt.ref.get(), receipt)
+  if (previous) return previous
 
   const players = await canonicalizePlayers(requestedPlayers, request.auth.uid)
   if (players.length < 2) {
@@ -255,43 +299,81 @@ export const createSession = onCall(CALLABLE_OPTIONS, async (request) => {
   const playerIds = seatedPlayers.filter((player) => player.userId).map((player) => player.userId)
   const playerKeys = seatedPlayers.map(playerKey)
   const sessionRef = db.collection('sessions').doc()
-  const batch = db.batch()
-  batch.set(sessionRef, {
-    name: formatSessionName(startedAt),
-    location: hostName ? `Casa de ${hostName}` : '',
-    createdAt: FieldValue.serverTimestamp(),
-    closedAt: null,
-    status: 'active',
-    stage: 'active',
-    createdBy: request.auth.uid,
-    adminId: request.auth.uid,
-    adminDisplayName: players.find((player) => player.userId === request.auth.uid).displayName,
-    players: seatedPlayers,
-    playerIds,
-    playerKeys,
-    totalPot: INITIAL_BUYIN_AMOUNT * seatedPlayers.length,
-  })
-  recordActivity(batch, sessionRef, { players: seatedPlayers }, request.auth.uid, 'session_created', { players: seatedPlayers.length })
-  for (const player of seatedPlayers) {
-    const initialBuyinRef = db.collection('buyins').doc()
-    batch.set(initialBuyinRef, {
-      sessionId: sessionRef.id,
-      playerId: playerKey(player),
-      playerDisplayName: player.displayName,
-      amount: INITIAL_BUYIN_AMOUNT,
-      createdAt: FieldValue.serverTimestamp(),
-      status: 'confirmed',
-      confirmedAt: FieldValue.serverTimestamp(),
-      addedBy: request.auth.uid,
-      cancelReason: null,
-      isInitial: true,
+  const result = { sessionId: sessionRef.id }
+  let created = false
+  const response = await db.runTransaction(async (transaction) => {
+    const replay = receipt && receiptResult(await transaction.get(receipt.ref), receipt)
+    if (replay) {
+      created = false
+      return replay
+    }
+    const group = groupRef ? (await transaction.get(groupRef)).data() : null
+    if (groupRef && !group) transaction.create(groupRef, {
+      ownerId: request.auth.uid, name: groupName, createdAt: FieldValue.serverTimestamp(),
     })
-    recordActivity(batch, sessionRef, { players: seatedPlayers }, request.auth.uid, 'buyin_created', {
-      ...activityPlayer({ players: seatedPlayers }, playerKey(player)), amount: INITIAL_BUYIN_AMOUNT, status: 'confirmed', initial: true,
-    }, initialBuyinRef.id)
+    transaction.create(sessionRef, {
+      name: formatSessionName(startedAt),
+      location: hostName ? `Casa de ${hostName}` : '',
+      createdAt: FieldValue.serverTimestamp(),
+      closedAt: null,
+      status: 'active',
+      stage: 'active',
+      createdBy: request.auth.uid,
+      adminId: request.auth.uid,
+      adminDisplayName: players.find((player) => player.userId === request.auth.uid).displayName,
+      players: seatedPlayers,
+      playerIds,
+      playerKeys,
+      ...(groupRef ? { groupId, groupName: group?.name || groupName } : {}),
+      totalPot: INITIAL_BUYIN_AMOUNT * seatedPlayers.length,
+    })
+    recordActivity(transaction, sessionRef, { players: seatedPlayers }, request.auth.uid, 'session_created', { players: seatedPlayers.length })
+    for (const player of seatedPlayers) {
+      const initialBuyinRef = db.collection('buyins').doc()
+      transaction.create(initialBuyinRef, {
+        sessionId: sessionRef.id,
+        playerId: playerKey(player),
+        playerDisplayName: player.displayName,
+        amount: INITIAL_BUYIN_AMOUNT,
+        createdAt: FieldValue.serverTimestamp(),
+        status: 'confirmed',
+        confirmedAt: FieldValue.serverTimestamp(),
+        addedBy: request.auth.uid,
+        cancelReason: null,
+        isInitial: true,
+      })
+      recordActivity(transaction, sessionRef, { players: seatedPlayers }, request.auth.uid, 'buyin_created', {
+        ...activityPlayer({ players: seatedPlayers }, playerKey(player)), amount: INITIAL_BUYIN_AMOUNT, status: 'confirmed', initial: true,
+      }, initialBuyinRef.id)
+    }
+    saveRequestReceipt(transaction, receipt, result)
+    created = true
+    return result
+  })
+  const preparationMs = request.data?.preparationMs
+  if (created && Number.isSafeInteger(preparationMs) && preparationMs >= 0 && preparationMs <= 60 * 60 * 1000) {
+    logger.info('session_preparation_completed', { preparationMs })
   }
-  await batch.commit()
-  return { sessionId: sessionRef.id }
+  return response
+})
+
+export const createInviteLink = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'createInviteLink')
+  const sessionId = validateSessionId(request.data?.sessionId)
+  const guestId = request.data?.guestId
+  if (guestId != null && !isValidDocumentId(guestId)) throw new HttpsError('invalid-argument', 'El asiento no es válido')
+  return createSessionInvite(db, request.auth, sessionId, guestId)
+})
+
+export const joinFromInvite = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'joinFromInvite')
+  const [player] = await canonicalizePlayers([], request.auth.uid)
+  return redeemSessionInvite(db, player, request.data?.token)
+})
+
+export const preparePlayerResults = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'preparePlayerResults')
+  return prepareResultIndex(db, request.auth.uid)
 })
 
 export const addPlayersToSession = onCall(CALLABLE_OPTIONS, async (request) => {
@@ -305,18 +387,20 @@ export const addPlayersToSession = onCall(CALLABLE_OPTIONS, async (request) => {
     throw new HttpsError('invalid-argument', 'Solo se pueden agregar hasta 20 jugadores por vez')
   }
   const sessionRef = db.collection('sessions').doc(sessionId)
+  const receipt = requestReceipt('addPlayersToSession', request.auth.uid, request.data?.requestId, { sessionId, requestedPlayers })
   const initialSessionSnap = await sessionRef.get()
   if (!initialSessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
-  if (currentAdminId(initialSessionSnap.data()) !== request.auth.uid) {
-    throw new HttpsError('permission-denied', 'Solo el admin puede agregar jugadores')
-  }
-  const canonicalPlayers = await canonicalizePlayers(requestedPlayers, request.auth.uid)
-  const incomingPlayers = canonicalPlayers.filter((player) => player.userId !== request.auth.uid)
+  assertCurrentAdmin(initialSessionSnap.data(), request.auth, 'Solo el admin puede agregar jugadores')
+  const previous = receipt && receiptResult(await receipt.ref.get(), receipt)
+  if (previous) return previous
+  const incomingPlayers = await canonicalizePlayers(requestedPlayers)
   return db.runTransaction(async (transaction) => {
     const sessionSnap = await transaction.get(sessionRef)
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede agregar jugadores')
+    assertCurrentAdmin(session, request.auth, 'Solo el admin puede agregar jugadores')
+    const replay = receipt && receiptResult(await transaction.get(receipt.ref), receipt)
+    if (replay) return replay
     assertSessionOpenForPlay(session)
 
     const existingKeys = new Set((session.players || []).map(playerKey))
@@ -332,12 +416,14 @@ export const addPlayersToSession = onCall(CALLABLE_OPTIONS, async (request) => {
       playerKeys: players.map(playerKey),
     })
     for (const player of playersToAdd) recordActivity(transaction, sessionRef, session, request.auth.uid, 'player_added', activityPlayer({ players }, playerKey(player)), playerKey(player))
-    return {
+    const result = {
       added: playersToAdd.map((player) => ({
         playerId: playerKey(player),
         seatNumber: players.find((seated) => playerKey(seated) === playerKey(player)).seatNumber,
       })),
     }
+    saveRequestReceipt(transaction, receipt, result)
+    return result
   })
 })
 
@@ -350,19 +436,23 @@ export const createBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
   }
   const sessionRef = db.collection('sessions').doc(sessionId)
   const buyinRef = db.collection('buyins').doc()
+  const requestedPlayerId = request.data?.playerId || request.auth.uid
+  const receipt = requestReceipt('createBuyin', request.auth.uid, request.data?.requestId, { sessionId, requestedPlayerId, amount })
   return db.runTransaction(async (transaction) => {
+    const replay = receipt && receiptResult(await transaction.get(receipt.ref), receipt)
+    if (replay) return replay
     const sessionSnap = await transaction.get(sessionRef)
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
     assertSessionOpenForPlay(session)
 
-    const requestedPlayerId = request.data?.playerId || request.auth.uid
     const player = (session.players || []).find((item) => playerKey(item) === requestedPlayerId)
     if (!player) throw new HttpsError('invalid-argument', 'El jugador no pertenece a la partida')
     if (playerState(player) !== 'active') {
       throw new HttpsError('failed-precondition', 'El jugador no está activo en la partida')
     }
-    const canCreateForPlayer = canCreateBuyinForPlayer(player, request.auth.uid, currentAdminId(session))
+    const canCreateForPlayer = request.auth.token?.globalAdmin === true
+      || canCreateBuyinForPlayer(player, request.auth.uid, currentAdminId(session))
     if (!canCreateForPlayer && player.userId) {
       throw new HttpsError('permission-denied', 'Solo podés cargar tu propia compra')
     }
@@ -391,7 +481,9 @@ export const createBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
       isInitial: false,
     })
     recordActivity(transaction, sessionRef, session, request.auth.uid, 'buyin_created', { ...activityPlayer(session, playerKey(player)), amount, status }, buyinRef.id)
-    return { buyinId: buyinRef.id, status }
+    const result = { buyinId: buyinRef.id, status }
+    saveRequestReceipt(transaction, receipt, result)
+    return result
   })
 })
 
@@ -412,7 +504,7 @@ export const resolveBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
     const sessionSnap = await transaction.get(sessionRef)
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede resolver compras')
+    assertCurrentAdmin(session, request.auth, 'Solo el admin puede resolver compras')
     if (!isActiveSessionStatus(session.status) || sessionStage(session) !== 'active' || buyin.status !== 'pending') {
       throw new HttpsError('failed-precondition', 'La compra ya no está pendiente')
     }
@@ -455,7 +547,7 @@ export const cancelBuyin = onCall(CALLABLE_OPTIONS, async (request) => {
     ])
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    const isAdmin = currentAdminId(session) === request.auth.uid
+    const isAdmin = canManageSession(session, request.auth)
     const owner = sessionPlayer(session, buyin.playerId)
     if (!isAdmin && (decision !== undefined || owner?.userId !== request.auth.uid)) {
       throw new HttpsError('permission-denied', 'Solo podés solicitar la cancelación de tu propia compra')
@@ -509,7 +601,7 @@ export const transferSessionAdmin = onCall(CALLABLE_OPTIONS, async (request) => 
     const sessionSnap = await transaction.get(sessionRef)
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin actual puede transferir el rol')
+    assertCurrentAdmin(session, request.auth, 'Solo el admin actual puede transferir el rol')
     assertSessionOpenForPlay(session)
     if (newAdminId === currentAdminId(session)) throw new HttpsError('already-exists', 'Ese jugador ya es admin')
     const player = sessionPlayer(session, newAdminId)
@@ -559,7 +651,7 @@ export const requestEarlyExit = onCall(CALLABLE_OPTIONS, async (request) => {
     assertSessionOpenForPlay(session)
     const player = sessionPlayer(session, requestedPlayerId)
     if (!player || playerState(player) !== 'active') throw new HttpsError('failed-precondition', 'El jugador no está activo')
-    const isAdmin = currentAdminId(session) === request.auth.uid
+    const isAdmin = canManageSession(session, request.auth)
     if (player.userId ? player.userId !== request.auth.uid : !isAdmin) {
       throw new HttpsError('permission-denied', 'Solo el jugador puede solicitar su salida; el admin gestiona invitados')
     }
@@ -634,7 +726,7 @@ export const resolveEarlyExit = onCall(CALLABLE_OPTIONS, async (request) => {
     ])
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede confirmar una salida')
+    assertCurrentAdmin(session, request.auth, 'Solo el admin puede confirmar una salida')
     if (!isActiveSessionStatus(session.status) || sessionStage(session) !== 'active' || exit.status !== 'pending') {
       throw new HttpsError('failed-precondition', 'La salida ya no está pendiente')
     }
@@ -706,7 +798,7 @@ export const correctEarlyExit = onCall(CALLABLE_OPTIONS, async (request) => {
     ])
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede corregir una salida')
+    assertCurrentAdmin(session, request.auth, 'Solo el admin puede corregir una salida')
     if (!isActiveSessionStatus(session.status) || sessionStage(session) !== 'active' || oldExit.status !== 'confirmed') {
       throw new HttpsError('failed-precondition', 'La salida ya no se puede corregir')
     }
@@ -774,7 +866,7 @@ export const recordAdvancePayment = onCall(CALLABLE_OPTIONS, async (request) => 
       throw new HttpsError('failed-precondition', 'Esta salida no admite un pago anticipado')
     }
     const payer = sessionPlayer(session, exit.playerId)
-    const isAdmin = currentAdminId(session) === request.auth.uid
+    const isAdmin = canManageSession(session, request.auth)
     if (payer?.userId ? payer.userId !== request.auth.uid : !isAdmin) {
       throw new HttpsError('permission-denied', 'Solo el jugador puede registrar su pago; el admin gestiona invitados')
     }
@@ -827,7 +919,7 @@ export const resolveAdvancePayment = onCall(CALLABLE_OPTIONS, async (request) =>
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
     const receiver = sessionPlayer(session, payment.toPlayerId)
-    const mayResolve = currentAdminId(session) === request.auth.uid || receiver?.userId === request.auth.uid
+    const mayResolve = canManageSession(session, request.auth) || receiver?.userId === request.auth.uid
     if (!mayResolve) throw new HttpsError('permission-denied', 'Solo el receptor o el admin pueden resolver el pago')
     if (!isActiveSessionStatus(session.status) || sessionStage(session) !== 'active' || payment.status !== 'pending') {
       throw new HttpsError('failed-precondition', 'El pago ya no está pendiente')
@@ -860,7 +952,7 @@ export const correctAdvancePayment = onCall(CALLABLE_OPTIONS, async (request) =>
     const sessionSnap = await transaction.get(sessionRef)
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede corregir un pago')
+    assertCurrentAdmin(session, request.auth, 'Solo el admin puede corregir un pago')
     if (!isActiveSessionStatus(session.status) || sessionStage(session) !== 'active' || !['pending', 'confirmed'].includes(oldPayment.status)) {
       throw new HttpsError('failed-precondition', 'El pago ya no se puede corregir')
     }
@@ -905,7 +997,7 @@ export const reactivatePlayer = onCall(CALLABLE_OPTIONS, async (request) => {
     ])
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede reactivar jugadores')
+    assertCurrentAdmin(session, request.auth, 'Solo el admin puede reactivar jugadores')
     assertSessionOpenForPlay(session)
     const player = sessionPlayer(session, playerId)
     if (!player || playerState(player) !== 'departed') throw new HttpsError('failed-precondition', 'El jugador no está retirado')
@@ -954,7 +1046,7 @@ export const setSessionStage = onCall(CALLABLE_OPTIONS, async (request) => {
     ])
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede cambiar la etapa de cierre')
+    assertCurrentAdmin(session, request.auth, 'Solo el admin puede cambiar la etapa de cierre')
     const reopening = session.status === 'closed' && requestedStage === 'active'
     if (!reopening && !isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
 
@@ -988,12 +1080,17 @@ export const setSessionStage = onCall(CALLABLE_OPTIONS, async (request) => {
 
     if (reopening) {
       const settlements = await transaction.get(db.collection('settlements').where('sessionId', '==', sessionId))
+      removeClosedSession(db, transaction, sessionId, session)
       for (const settlement of settlements.docs) {
-        const { fromPlayerId, toPlayerId, amount, status } = settlement.data()
+        const { fromPlayerId, toPlayerId, amount, status, method, updatedAt, updatedBy } = settlement.data()
         if (status === 'paid') {
           transaction.set(db.collection('advancePayments').doc(), {
             sessionId, fromPlayerId, toPlayerId, amount, status: 'confirmed',
-            createdAt: FieldValue.serverTimestamp(), sourceSettlementId: settlement.id,
+            fromPlayerDisplayName: activityPlayer(session, fromPlayerId).playerName,
+            toPlayerDisplayName: activityPlayer(session, toPlayerId).playerName,
+            createdAt: method === 'cash' && updatedAt ? updatedAt : FieldValue.serverTimestamp(),
+            sourceSettlementId: settlement.id,
+            ...(method === 'cash' ? { method, createdBy: updatedBy || null } : {}),
           })
         }
         transaction.delete(settlement.ref)
@@ -1005,7 +1102,7 @@ export const setSessionStage = onCall(CALLABLE_OPTIONS, async (request) => {
       cashoutDraft: cashoutDraft.length > 0 ? cashoutDraft : FieldValue.delete(),
       ...(reopening ? {
         status: 'active', closedAt: null, closedBy: FieldValue.delete(),
-        settlementAlgorithmVersion: FieldValue.delete(), settlementCount: FieldValue.delete(),
+        settlementAlgorithmVersion: FieldValue.delete(), settlementCount: FieldValue.delete(), playerResults: FieldValue.delete(),
       } : {}),
       stageChangedAt: FieldValue.serverTimestamp(),
       stageChangedBy: request.auth.uid,
@@ -1031,7 +1128,7 @@ export const replaceCashouts = onCall(CALLABLE_OPTIONS, async (request) => {
     ])
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede guardar cash-outs')
+    assertCurrentAdmin(session, request.auth, 'Solo el admin puede guardar cash-outs')
     if (session.status !== 'active') throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
     if (sessionStage(session) !== 'cashout') {
       throw new HttpsError('failed-precondition', 'Iniciá el cierre antes de guardar los cash-outs')
@@ -1165,7 +1262,67 @@ export const syncTotalPot = onDocumentWritten({
   })
 })
 
+function transferFromSettlement({ fromPlayerId, toPlayerId, amount }) {
+  return { from: fromPlayerId, to: toPlayerId, amount }
+}
+
+function writePendingSettlement(transaction, sessionId, transfer) {
+  transaction.create(db.collection('settlements').doc(), {
+    sessionId,
+    fromPlayerId: transfer.from,
+    toPlayerId: transfer.to,
+    amount: transfer.amount,
+    status: 'pending',
+    createdAt: FieldValue.serverTimestamp(),
+  })
+}
+
+function settlementCashReceipt(paymentId) {
+  return db.collection('functionEvents').doc(stableDocumentId('settlement-cash-receipt', paymentId))
+}
+
+function pendingSettlements(snapshot) {
+  return snapshot.docs.filter((doc) => doc.data().status === 'pending')
+    .map((doc) => ({ ref: doc.ref, transfer: transferFromSettlement(doc.data()) }))
+}
+
+function replacePendingSettlements(transaction, sessionId, pending, balances) {
+  if (![...balances.values()].every(Number.isSafeInteger)) {
+    throw new HttpsError('failed-precondition', 'Los saldos de la partida superan el máximo permitido')
+  }
+  const transfers = transfersForBalances(balances)
+  const keyOf = ({ from, to, amount }) => JSON.stringify([from, to, amount])
+  const toCreate = new Map(transfers.map((transfer) => [keyOf(transfer), transfer]))
+  // Keep unchanged instructions valid and retire IDs whose amount or recipient changed.
+  for (const row of pending) {
+    if (!toCreate.delete(keyOf(row.transfer))) transaction.delete(row.ref)
+  }
+  for (const transfer of toCreate.values()) writePendingSettlement(transaction, sessionId, transfer)
+  return transfers.length
+}
+
+function recordSettlementActivity(transaction, sessionRef, session, userId, type, settlement, settlementId, pendingAmountDelta) {
+  recordActivity(transaction, sessionRef, session, userId, type, {
+    ...activityPlayer(session, settlement.fromPlayerId),
+    toName: activityPlayer(session, settlement.toPlayerId).playerName,
+    amount: settlement.amount,
+    pendingAmountDelta,
+  }, settlementId)
+}
+
 export const finalizeSession = onCall(CALLABLE_OPTIONS, async (request) => {
+  const startedAt = Date.now()
+  try {
+    const result = await finalizeSessionRequest(request)
+    logger.info('session_close', { outcome: result.alreadyClosed ? 'already_closed' : 'closed', durationMs: Date.now() - startedAt })
+    return result
+  } catch (error) {
+    logger.warn('session_close', { outcome: 'failed', code: error instanceof HttpsError ? error.code : 'internal', durationMs: Date.now() - startedAt })
+    throw error
+  }
+})
+
+async function finalizeSessionRequest(request) {
   await protectCallable(request, 'finalizeSession')
   const sessionId = validateSessionId(request.data?.sessionId)
   const sessionRef = db.collection('sessions').doc(sessionId)
@@ -1178,13 +1335,11 @@ export const finalizeSession = onCall(CALLABLE_OPTIONS, async (request) => {
     const sessionSnap = await transaction.get(sessionRef)
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    assertCurrentAdmin(session, request.auth.uid, 'Solo el admin puede cerrar la partida')
+    assertCurrentAdmin(session, request.auth, 'Solo el admin puede cerrar la partida')
     if (session.status === 'closed') {
       const settlementsSnap = await transaction.get(settlementsQuery)
-      const transfers = settlementsSnap.docs.map((item) => {
-        const settlement = item.data()
-        return { from: settlement.fromPlayerId, to: settlement.toPlayerId, amount: settlement.amount }
-      }).sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to))
+      const transfers = settlementsSnap.docs.map((item) => transferFromSettlement(item.data()))
+        .sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to))
       return { transfers, alreadyClosed: true }
     }
     if (!isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
@@ -1216,25 +1371,86 @@ export const finalizeSession = onCall(CALLABLE_OPTIONS, async (request) => {
     const confirmedBuyins = buyins.reduce((sum, buyin) => sum + confirmedContribution(buyin), 0)
 
     const transfers = calculateTransfers(session.players, buyins, cashouts, earlyExits, advancePayments)
-    for (const transfer of transfers) {
-      transaction.set(db.collection('settlements').doc(), {
-        sessionId,
-        fromPlayerId: transfer.from,
-        toPlayerId: transfer.to,
-        amount: transfer.amount,
-        status: 'pending',
-        createdAt: FieldValue.serverTimestamp(),
-      })
-    }
+    for (const transfer of transfers) writePendingSettlement(transaction, sessionId, transfer)
+    const closedAt = Timestamp.now()
+    const playerResults = summarizeSessionPlayers(session.players, buyins, cashouts, earlyExits)
+    indexClosedSession(db, transaction, sessionId, { ...session, closedAt, playerResults })
     transaction.update(sessionRef, {
       status: 'closed',
-      closedAt: FieldValue.serverTimestamp(),
+      closedAt,
       closedBy: request.auth.uid,
       settlementAlgorithmVersion: 3,
       settlementCount: transfers.length,
+      playerResults,
     })
-    recordActivity(transaction, sessionRef, session, request.auth.uid, 'session_closed', { amount: confirmedBuyins, transfers: transfers.length })
+    recordActivity(transaction, sessionRef, session, request.auth.uid, 'session_closed', {
+      amount: confirmedBuyins, transfers: transfers.length,
+      pendingAmount: transfers.reduce((total, transfer) => total + transfer.amount, 0),
+    })
     return { transfers }
+  })
+}
+
+export const recordSettlementCashPayment = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'recordSettlementCashPayment')
+  const sessionId = validateSessionId(request.data?.sessionId)
+  const { fromPlayerId, toPlayerId, amount, requestId } = request.data
+  const validPlayerId = (id) => typeof id === 'string' && id.length > 0 && id.length <= 128
+  if (!validPlayerId(fromPlayerId) || !validPlayerId(toPlayerId) || fromPlayerId === toPlayerId
+    || !isValidAmount(amount) || !isValidDocumentId(requestId)) {
+    throw new HttpsError('invalid-argument', 'Los datos del pago en efectivo no son válidos')
+  }
+  const actor = request.auth
+  const sessionRef = db.collection('sessions').doc(sessionId)
+  const paymentId = stableDocumentId('settlement-cash', sessionId, actor.uid, requestId)
+  const paymentRef = db.collection('settlements').doc(paymentId)
+  const receiptRef = settlementCashReceipt(paymentId)
+  return db.runTransaction(async (transaction) => {
+    const sessionSnap = await transaction.get(sessionRef)
+    if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
+    const session = sessionSnap.data()
+    const payer = sessionPlayer(session, fromPlayerId)
+    if (payer?.userId !== actor.uid && !canManageSession(session, actor)) {
+      throw new HttpsError('permission-denied', 'Solo quien paga o un admin puede registrar este pago')
+    }
+    if (!payer || !sessionPlayer(session, toPlayerId)) {
+      throw new HttpsError('invalid-argument', 'Elegí dos jugadores de esta partida')
+    }
+    if (session.status !== 'closed') throw new HttpsError('failed-precondition', 'Cerrá la partida antes de registrar efectivo')
+
+    const receipt = (await transaction.get(receiptRef)).data()
+    if (receipt) {
+      if (receipt.fromPlayerId !== fromPlayerId || receipt.toPlayerId !== toPlayerId || receipt.amount !== amount) {
+        throw new HttpsError('already-exists', 'Esta solicitud ya se usó para otro pago')
+      }
+      return { paymentId }
+    }
+
+    if (request.data.closedAtMs != null && Math.trunc(request.data.closedAtMs) !== Math.trunc(session.closedAt?.toMillis())) {
+      throw new HttpsError('failed-precondition', 'La liquidación cambió. Revisá los saldos antes de registrar el pago.')
+    }
+    const snapshot = await transaction.get(db.collection('settlements').where('sessionId', '==', sessionId))
+    const pending = pendingSettlements(snapshot)
+    const balances = transferBalances(pending.map((row) => row.transfer))
+    const owed = balances.get(fromPlayerId) || 0
+    const receivable = -(balances.get(toPlayerId) || 0)
+    if (amount > Math.min(owed, receivable)) {
+      throw new HttpsError('failed-precondition', 'El monto supera lo que queda por pagar o cobrar. Revisá los saldos actuales.')
+    }
+    balances.set(fromPlayerId, owed - amount)
+    balances.set(toPlayerId, amount - receivable)
+    const remaining = replacePendingSettlements(transaction, sessionId, pending, balances)
+    const payment = { sessionId, fromPlayerId, toPlayerId, amount, status: 'paid', method: 'cash' }
+    transaction.create(paymentRef, {
+      ...payment,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+      updatedBy: actor.uid,
+    })
+    transaction.create(receiptRef, { ...payment, type: 'settlement_cash_payment', processedAt: FieldValue.serverTimestamp() })
+    transaction.update(sessionRef, { settlementCount: snapshot.size - pending.length + remaining + 1 })
+    recordSettlementActivity(transaction, sessionRef, session, actor.uid, 'settlement_cash_recorded', payment, paymentId, -amount)
+    return { paymentId }
   })
 })
 
@@ -1247,20 +1463,65 @@ export const setSettlementStatus = onCall(CALLABLE_OPTIONS, async (request) => {
   const settlementRef = db.collection('settlements').doc(settlementId)
   return db.runTransaction(async (transaction) => {
     const settlementSnap = await transaction.get(settlementRef)
-    if (!settlementSnap.exists) throw new HttpsError('not-found', 'La transferencia no existe')
-    const settlement = settlementSnap.data()
+    const receiptRef = settlementCashReceipt(settlementId)
+    const settlement = settlementSnap.exists ? settlementSnap.data() : (await transaction.get(receiptRef)).data()
+    if (!settlement || (!settlementSnap.exists && settlement.status !== 'cancelled')) {
+      throw new HttpsError('not-found', 'La transferencia no existe')
+    }
     const sessionRef = db.collection('sessions').doc(validateSessionId(settlement.sessionId))
     const sessionSnap = await transaction.get(sessionRef)
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    if (!canUpdateSettlement(session, settlement, request.auth.uid)) {
+    const canManagePayment = session.status === 'closed' && request.auth.token?.globalAdmin === true
+    if (!canManagePayment && !canUpdateSettlement(session, settlement, request.auth.uid)) {
       throw new HttpsError('permission-denied', 'Solo el admin, el pagador o el receptor pueden actualizar un pago de una partida cerrada')
     }
     if (settlement.status === status) return { status }
+    if (settlement.method === 'cash') {
+      if (status !== 'pending') throw new HttpsError('failed-precondition', 'Registrá un nuevo pago en efectivo')
+      if (settlement.status === 'cancelled') return { status: 'cancelled' }
+      const snapshot = await transaction.get(db.collection('settlements').where('sessionId', '==', sessionRef.id))
+      const pending = pendingSettlements(snapshot)
+      const balances = transferBalances([...pending.map((row) => row.transfer), transferFromSettlement(settlement)])
+      const before = pending.reduce((total, row) => total + row.transfer.amount, 0)
+      const after = [...balances.values()].reduce((total, balance) => total + Math.max(balance, 0), 0)
+      const remaining = replacePendingSettlements(transaction, sessionRef.id, pending, balances)
+      transaction.delete(settlementRef)
+      transaction.update(receiptRef, { status: 'cancelled' })
+      transaction.update(sessionRef, { settlementCount: snapshot.size - pending.length + remaining - 1 })
+      recordSettlementActivity(transaction, sessionRef, session, request.auth.uid, 'settlement_cash_cancelled', settlement, settlementId, after - before)
+      return { status: 'cancelled' }
+    }
     transaction.update(settlementRef, { status, updatedAt: FieldValue.serverTimestamp(), updatedBy: request.auth.uid })
-    recordActivity(transaction, sessionRef, session, request.auth.uid, status === 'paid' ? 'settlement_paid' : 'settlement_reopened', {
-      ...activityPlayer(session, settlement.fromPlayerId), toName: activityPlayer(session, settlement.toPlayerId).playerName, amount: settlement.amount,
-    }, settlementId)
+    recordSettlementActivity(transaction, sessionRef, session, request.auth.uid, status === 'paid' ? 'settlement_paid' : 'settlement_reopened',
+      settlement, settlementId, status === 'paid' ? -settlement.amount : settlement.amount)
     return { status }
   })
+})
+
+export const submitSuggestion = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'submitSuggestion')
+  const title = typeof request.data?.title === 'string' ? request.data.title.trim() : ''
+  const description = typeof request.data?.description === 'string' ? request.data.description.trim() : ''
+  if (!title || title.length > 100 || !description || description.length > 2000) {
+    throw new HttpsError('invalid-argument', 'Ingresá un título de hasta 100 caracteres y una descripción de hasta 2000')
+  }
+  await db.collection('suggestions').add({
+    authorId: request.auth.uid,
+    title,
+    description,
+    status: 'pending',
+    createdAt: FieldValue.serverTimestamp(),
+  })
+  return { submitted: true }
+})
+
+export const setSettlementAlias = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'setSettlementAlias')
+  return saveSettlementAlias(db, request.auth.uid, validateSessionId(request.data?.sessionId), request.data?.alias)
+})
+
+export const getSettlementAlias = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'getSettlementAlias')
+  return readSettlementAlias(db, request.auth.uid, validateSessionId(request.data?.sessionId), request.data?.settlementId)
 })

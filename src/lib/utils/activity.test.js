@@ -17,7 +17,7 @@ describe('cronología de movimientos', () => {
     const rows = buildActivity({ session, events: [], buyins: [{ id: 'b', status: 'cancelled', amount: 4000, addedBy: 'admin', createdAt: { seconds: 1 }, cancelReason: 'Duplicada' }] })
     const cancelled = rows.find((event) => event.type === 'buyin_cancelled')
     expect(cancelled).toMatchObject({ occurredAt: null, actorName: 'Autor no registrado', details: { reason: 'Duplicada' } })
-    expect(rows.find((event) => event.type === 'buyin_created').actorName).toBe('Admin')
+    expect(rows.find((event) => event.type === 'buyin_created')?.actorName).toBe('Admin')
   })
 
   it('prefiere el evento permanente al dato mutable y explica las correcciones', () => {

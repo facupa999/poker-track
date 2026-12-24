@@ -3,8 +3,10 @@ import { getId, getInstallations } from 'firebase/installations'
 import { deleteToken, getToken } from 'firebase/messaging'
 import app, { db, getMessagingInstance } from './firebase.js'
 
+/** @param {string | undefined} userId */
 const notificationStateKey = (userId) => `pokertrack:notifications:${userId}`
 
+/** @param {string | undefined} userId */
 export function notificationsAreReady(userId) {
   return Boolean(userId)
     && 'Notification' in window
@@ -12,6 +14,7 @@ export function notificationsAreReady(userId) {
     && localStorage.getItem(notificationStateKey(userId)) === 'ready'
 }
 
+/** @param {string} userId @param {boolean} ready */
 function publishNotificationState(userId, ready) {
   if (!userId) return
   if (ready) localStorage.setItem(notificationStateKey(userId), 'ready')
@@ -35,6 +38,7 @@ export async function registerSW() {
   }
 }
 
+/** @param {string} userId */
 export async function enableNotifications(userId) {
   try {
     if (!('Notification' in window)) throw new Error('Este navegador no admite notificaciones')
@@ -75,8 +79,10 @@ export async function enableNotifications(userId) {
   }
 }
 
+/** @param {string} userId */
 export async function removeDeviceRegistration(userId) {
   publishNotificationState(userId, false)
+  /** @type {Promise<unknown>[]} */
   const tasks = [setDoc(doc(db, 'users', userId), { fcmToken: deleteField() }, { merge: true })]
   try {
     const installationId = await currentInstallationId()
@@ -91,6 +97,7 @@ export async function removeDeviceRegistration(userId) {
   if (failed.length > 0) console.info('Device notification cleanup was partial', failed)
 }
 
+/** @param {import('firebase/messaging').MessagePayload} payload */
 export async function showForegroundNotification(payload) {
   if (Notification.permission !== 'granted' || !payload?.data?.title) return
   const registration = await registerSW()

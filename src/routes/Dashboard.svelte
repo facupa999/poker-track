@@ -1,7 +1,7 @@
 <script>
   import { push } from 'svelte-spa-router'
-  import { logout, auth } from '../lib/auth.js'
-  import { listenActiveSessions, createSession } from '../lib/services/sessionService.js'
+  import { logout, auth, isGlobalAdmin, requireUser } from '../lib/auth.js'
+  import { listenActiveSessions, listenManagedSessions, createSession, getPendingSessionCreation, getOwnedGroups } from '../lib/services/sessionService.js'
   import { enableNotifications, notificationsAreReady } from '../lib/notifications.js'
   import { userFacingError } from '../lib/utils/errors.js'
   import PlayerSelector from '../components/PlayerSelector.svelte'
@@ -9,42 +9,89 @@
   import MobileNav from '../components/MobileNav.svelte'
   import { toggleTheme, getTheme } from '../lib/theme.js'
   import { INITIAL_BUYIN_AMOUNT } from '../../functions/constants.js'
+  import { readDraft, writeDraft } from '../lib/utils/localDraft.js'
+
+  const draftKey = `pokertrack:session-draft:${auth.currentUser?.uid}`
+  const draft = readDraft(draftKey)
+  const previousCreation = getPendingSessionCreation()
 
   let dark = $state(getTheme() === 'dark')
+  /** @type {PokerSession[]} */
   let sessions = $state([])
+  let sessionStatus = $state('active')
+  let sessionLimit = $state(25)
+  let showClosed = $derived($isGlobalAdmin && sessionStatus === 'closed')
+  let visibleSessions = $derived($isGlobalAdmin ? sessions.slice(0, sessionLimit) : sessions)
   let loading = $state(true)
   let loadError = $state('')
   let actionMessage = $state('')
   let actionFailed = $state(false)
   let showModal = $state(false)
-  let hostName = $state('')
-  let selectedPlayers = $state([])
+  let hostName = $state(previousCreation?.hostName ?? draft?.hostName ?? '')
+  let groupName = $state(previousCreation?.groupName ?? draft?.groupName ?? '')
+  /** @type {string[]} */
+  let groups = $state([])
+  let selectedPlayers = $state(previousCreation?.players ?? draft?.players ?? [])
   let playerSearch = $state('')
-  let guestName = $state('')
+  let guestName = $state(draft?.guestName ?? '')
+  let pendingCreation = $state(previousCreation)
+  let openedAt = 0
+  let online = $state(navigator.onLine)
   let creating = $state(false)
   let createError = $state('')
   let showMenu = $state(false)
   let enablingNotifications = $state(false)
   let notificationsReady = $state(notificationsAreReady(auth.currentUser?.uid))
 
-  let excludedPlayers = $derived(auth.currentUser ? [{ userId: auth.currentUser.uid }] : [])
+  let excludedPlayers = $derived(auth.currentUser ? [{ userId: requireUser().uid }] : [])
   let playerCount = $derived(selectedPlayers.length + 1)
   let initialPot = $derived(playerCount * INITIAL_BUYIN_AMOUNT)
+  /** @param {number} amount */
   const money = (amount) => `$${amount.toLocaleString('es-AR')}`
+
+  $effect(() => {
+    const players = $state.snapshot(selectedPlayers)
+    writeDraft(draftKey, hostName || groupName || players.length || guestName ? { hostName, groupName, players, guestName } : null)
+  })
+
+  $effect(() => {
+    const update = () => online = navigator.onLine
+    window.addEventListener('online', update)
+    window.addEventListener('offline', update)
+    return () => {
+      window.removeEventListener('online', update)
+      window.removeEventListener('offline', update)
+    }
+  })
+
+  $effect(() => {
+    let current = true
+    getOwnedGroups(requireUser().uid).then((options) => {
+      if (current) groups = options
+    }).catch(() => {})
+    return () => { current = false }
+  })
 
   $effect(() => {
     loading = true
     loadError = ''
-    return listenActiveSessions(auth.currentUser.uid, (data) => {
+    /** @param {PokerSession[]} data */
+    const onSessions = (data) => {
       sessions = data
       loading = false
-    }, (cause) => {
+    }
+    /** @param {unknown} cause */
+    const onError = (cause) => {
       loading = false
-      loadError = userFacingError(cause, 'No se pudieron cargar las partidas activas')
-    })
+      loadError = userFacingError(cause, 'No se pudieron cargar las partidas')
+    }
+    return $isGlobalAdmin
+      ? listenManagedSessions(sessionStatus, onSessions, onError, sessionLimit)
+      : listenActiveSessions(requireUser().uid, onSessions, onError)
   })
 
   $effect(() => {
+    /** @param {WindowEventMap['pokertrack:notification-state']} event */
     const handler = (event) => {
       if (event.detail?.userId === auth.currentUser?.uid) notificationsReady = event.detail.ready
     }
@@ -52,27 +99,33 @@
     return () => window.removeEventListener('pokertrack:notification-state', handler)
   })
 
+  /** @param {string} path */
   function navigate(path) {
     showMenu = false
     push(path)
   }
 
   function openCreateModal() {
+    if (!openedAt) openedAt = performance.now()
     createError = ''
     showModal = true
   }
 
   async function handleCreate() {
-    if (creating || selectedPlayers.length === 0) return
+    if (creating || !online || selectedPlayers.length === 0) return
     creating = true
     createError = ''
     try {
-      const id = await createSession({
+      const id = await createSession($state.snapshot(pendingCreation) ?? {
         hostName,
-        players: selectedPlayers,
+        groupName,
+        players: $state.snapshot(selectedPlayers),
+        preparationMs: Math.round(performance.now() - openedAt),
       })
+      openedAt = 0
       showModal = false
       hostName = ''
+      groupName = ''
       selectedPlayers = []
       playerSearch = ''
       guestName = ''
@@ -80,6 +133,7 @@
     } catch (cause) {
       createError = userFacingError(cause, 'No se pudo crear la partida')
     } finally {
+      pendingCreation = getPendingSessionCreation()
       creating = false
     }
   }
@@ -89,7 +143,7 @@
     actionMessage = ''
     actionFailed = false
     try {
-      await enableNotifications(auth.currentUser.uid)
+      await enableNotifications(requireUser().uid)
       notificationsReady = true
       actionMessage = 'Notificaciones activadas en este dispositivo.'
     } catch (cause) {
@@ -137,11 +191,20 @@
   <main>
     <div class="main-heading">
       <div>
-        <p class="eyebrow">Tu mesa</p>
-        <h2>Partidas activas</h2>
+        <p class="eyebrow">{$isGlobalAdmin ? 'Administración global' : 'Tu mesa'}</p>
+        <h2>{showClosed ? 'Partidas cerradas' : 'Partidas activas'}</h2>
       </div>
       <button class="new-session-button" onclick={openCreateModal}>Nueva partida</button>
     </div>
+    {#if $isGlobalAdmin}
+      <div class="managed-filter">
+        <label for="managed-status">Ver partidas</label>
+        <select id="managed-status" bind:value={sessionStatus} onchange={() => sessionLimit = 25}>
+          <option value="active">Activas</option>
+          <option value="closed">Cerradas</option>
+        </select>
+      </div>
+    {/if}
     {#if actionMessage}
       <p class="action-message" class:failed={actionFailed} role={actionFailed ? 'alert' : 'status'}>{actionMessage}</p>
     {/if}
@@ -156,23 +219,27 @@
     {:else if sessions.length === 0}
       <div class="empty-state">
         <span class="empty-mark" aria-hidden="true">PT</span>
-        <p><strong>No tenés partidas activas</strong></p>
-        <p class="sub">Creá una nueva o esperá que te inviten</p>
-        <button onclick={openCreateModal}>Crear una partida</button>
+        <p><strong>{showClosed ? 'No hay partidas cerradas' : $isGlobalAdmin ? 'No hay partidas activas' : 'No tenés partidas activas'}</strong></p>
+        {#if !$isGlobalAdmin}<p class="sub">Creá una nueva o esperá que te inviten</p>{/if}
+        {#if !showClosed}<button onclick={openCreateModal}>Crear una partida</button>{/if}
       </div>
     {:else}
       <div class="session-list">
-        {#each sessions as session}
+        {#each visibleSessions as session (session.id)}
           <button class="session-card" onclick={() => push(`/session/${session.id}`)}>
             <span class="card-name">{session.name || 'Fecha no disponible'}</span>
-            {#if session.stage && session.stage !== 'active'}<span class="closing-badge">Cierre en curso</span>{/if}
+            {#if session.status === 'active' && session.stage && session.stage !== 'active'}<span class="closing-badge">Cierre en curso</span>{/if}
             <span class="card-meta">
               {#if session.location}<strong>{session.location}</strong> · {/if}
+              {#if session.groupName}<strong>{session.groupName}</strong> · {/if}
               {session.players.length} jugadores · Admin: {session.adminDisplayName || 'Jugador'}
             </span>
           </button>
         {/each}
       </div>
+      {#if $isGlobalAdmin && sessions.length > sessionLimit}
+        <button class="load-more" onclick={() => sessionLimit += 25}>Cargar más partidas</button>
+      {/if}
     {/if}
   </main>
 
@@ -182,13 +249,18 @@
 
 {#if showModal}
   <Modal title="Nueva partida" onClose={() => showModal = false} closeDisabled={creating}>
-    <fieldset class="creation-fields" disabled={creating}>
+    <fieldset class="creation-fields" disabled={creating || !!pendingCreation}>
     <p class="creation-note">El nombre será la fecha y hora de inicio. El lugar es opcional.</p>
     <label for="host-name">Lugar</label>
     <div class="location-input">
       <span>Casa de</span>
       <input id="host-name" type="text" bind:value={hostName} maxlength="80" placeholder="Nombre (opcional)" />
     </div>
+    <label for="session-group">Mesa habitual (opcional)</label>
+    <input id="session-group" type="text" bind:value={groupName} list="owned-groups" maxlength="60" placeholder="Elegí o escribí un nombre" />
+    <datalist id="owned-groups">
+      {#each groups as name (name)}<option value={name}></option>{/each}
+    </datalist>
     <PlayerSelector bind:selectedPlayers bind:search={playerSearch} bind:guestName organizerName={auth.currentUser?.displayName || 'Jugador'} excludedPlayers={excludedPlayers} />
     <section class="creation-summary" aria-labelledby="creation-summary-title">
       <h3 id="creation-summary-title">Resumen de la partida</h3>
@@ -202,11 +274,16 @@
     {#if selectedPlayers.length === 0}<p class="creation-note">Agregá al menos otro jugador para crear la partida.</p>{/if}
     </fieldset>
     {#if createError}<p class="error-inline" role="alert">{createError}</p>{/if}
-    <p class="draft-note">Podés cerrar y volver a abrir: el borrador se conserva mientras sigas en esta pantalla.</p>
+    {#if !online}<p class="draft-note" role="status">Estás sin conexión. Podés preparar la partida y guardarla cuando vuelvas a conectarte.</p>{/if}
+    {#if pendingCreation}
+      <p class="draft-note" role="status">Quedó un intento sin confirmar. Reintentá para consultar si la partida se guardó.</p>
+    {:else}
+      <p class="draft-note">El borrador se conserva en este dispositivo aunque cierres la pantalla.</p>
+    {/if}
     <div class="modal-actions">
       <button class="btn-secondary" onclick={() => showModal = false} disabled={creating}>Cerrar y conservar</button>
-      <button class="btn-primary" onclick={handleCreate} disabled={selectedPlayers.length === 0 || creating}>
-        {creating ? 'Creando...' : 'Crear partida'}
+      <button class="btn-primary" onclick={handleCreate} disabled={selectedPlayers.length === 0 || creating || !online}>
+        {creating ? 'Creando...' : pendingCreation ? 'Reintentar creación' : 'Crear partida'}
       </button>
     </div>
   </Modal>
@@ -225,6 +302,9 @@
   .btn-outline:disabled { opacity: 0.65; }
   main { flex: 1; width: min(100%, 980px); margin: 0 auto; padding: clamp(1.5rem, 4vw, 3.5rem) clamp(1rem, 4vw, 2rem) 6rem; }
   .main-heading { display: flex; align-items: end; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; }
+  .managed-filter { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 1rem; }
+  .managed-filter select { width: auto; }
+  .load-more { margin-top: 1rem; }
   .eyebrow { margin-bottom: 0.2rem; color: var(--link); font-size: 0.76rem; font-weight: 800; letter-spacing: 0.13em; text-transform: uppercase; }
   h2 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.1; letter-spacing: -0.035em; }
   .new-session-button, .empty-state button { min-height: 44px; padding: 0.7rem 1rem; color: white; background: var(--accent); border: 0; border-radius: var(--radius-sm); font-weight: 750; box-shadow: 0 7px 18px color-mix(in srgb, var(--accent) 24%, transparent); }

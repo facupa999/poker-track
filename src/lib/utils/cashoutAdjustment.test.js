@@ -24,6 +24,7 @@ describe('reconcileCashoutAmounts', () => {
       mode: 'split',
     })
     expect(result.amounts).toEqual({ ana: 334, beto: 333, carla: 333 })
+    if (!result.ok) throw new Error(result.reason)
     expect(Object.values(result.amounts).reduce((sum, amount) => sum + amount, 0)).toBe(1000)
   })
 
@@ -35,6 +36,7 @@ describe('reconcileCashoutAmounts', () => {
       mode: 'split',
     })
     expect(result.amounts).toEqual({ ana: 0, beto: 49, carla: 51 })
+    if (!result.ok) throw new Error(result.reason)
     expect(Object.values(result.amounts).reduce((sum, amount) => sum + amount, 0)).toBe(100)
   })
 

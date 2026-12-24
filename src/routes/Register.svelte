@@ -1,9 +1,11 @@
 <script>
   import { link, push } from 'svelte-spa-router'
   import { register } from '../lib/auth.js'
-  import { destinationAfterAuth } from '../lib/navigation.js'
+  import { destinationAfterAuth, invitePath } from '../lib/navigation.js'
   import { userFacingError } from '../lib/utils/errors.js'
 
+  let { params } = $props()
+  let invitation = $derived(invitePath(params?.kind, params?.token))
   let displayName = $state('')
   let email = $state('')
   let password = $state('')
@@ -11,6 +13,7 @@
   let error = $state('')
   let loading = $state(false)
 
+  /** @param {SubmitEvent} event */
   async function handleSubmit(event) {
     event.preventDefault()
     loading = true
@@ -35,7 +38,7 @@
   <div class="auth-card">
     <span class="brand-mark" aria-hidden="true">PT</span>
     <h1>Poker Track</h1>
-    <p class="sub">Creá tu cuenta</p>
+    <p class="sub">{invitation ? 'Creá tu cuenta para aceptar la invitación.' : 'Creá tu cuenta'}</p>
     <form onsubmit={handleSubmit}>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <label for="register-name">Nombre visible</label>
@@ -47,7 +50,7 @@
       <label for="register-password-confirmation">Repetir contraseña</label>
       <input id="register-password-confirmation" type="password" bind:value={passwordConfirmation} autocomplete="new-password" minlength="6" required />
       <button type="submit" disabled={loading}>{loading ? 'Registrando...' : 'Registrarse'}</button>
-      <a href="/login" use:link>¿Ya tenés cuenta? Ingresá</a>
+      <a href={invitation || '/login'} use:link>¿Ya tenés cuenta? Ingresá</a>
     </form>
   </div>
 </div>

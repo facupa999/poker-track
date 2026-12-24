@@ -10,7 +10,9 @@
 ## Sesiones y dashboard
 
 - En **Nueva partida**, mostrar al creador como **Vos · Administrador**, sin duplicarlo ni permitir quitarlo. Con un invitado, el resumen debe indicar 2 jugadores, entrada de $4.000 y pozo de $8.000; quitarlo debe volver a 1 jugador y deshabilitar la creación.
-- Completar lugar, seleccionar jugadores y dejar un nombre de invitado a medio escribir. Cerrar con el botón, Escape o el fondo y reabrir: conservar todos esos datos mientras se permanezca en el dashboard. Un error de creación debe conservar el borrador; una creación exitosa debe limpiarlo.
+- Completar lugar, seleccionar jugadores y dejar un nombre de invitado a medio escribir. Cerrar con el botón, Escape o el fondo, navegar a otra pantalla y recargar. El borrador debe conservarse para la misma cuenta en ese dispositivo. Una creación exitosa debe limpiarlo.
+- Cortar la respuesta de creación después de guardar en el emulador. Recargar y reintentar: debe abrirse la misma partida con un solo conjunto de compras iniciales.
+- Crear dos partidas con el mismo nombre de mesa habitual. Verificar que ambas queden agrupadas en Historial y que una cuenta ajena no pueda consultar las mesas privadas del dueño.
 - Verificar el resumen y los botones en móvil sin desbordamiento horizontal. Durante el envío, bloquear la edición y el cierre del formulario.
 - Crear una sesión sin completar el lugar: el nombre debe ser la fecha y hora de inicio y no debe mostrarse ubicación.
 - Crear otra sesión completando el nombre del anfitrión: debe mostrarse como `Casa de X` en dashboard, detalle, historial y estadísticas.
@@ -30,7 +32,8 @@
 
 ## Buy-ins y notificaciones
 
-- Como jugador registrado no admin, cargar una compra propia: debe quedar `pending`, sin selector de otros jugadores, y el admin debe recibir push.
+- Como jugador registrado no admin, cargar una compra propia: debe confirmarse de inmediato y el formulario solo debe permitir cargarla para la cuenta activa.
+- Perder la respuesta de una compra confirmada, recargar y reintentar. Debe verse un solo registro de esa compra.
 - Intentar repetir una solicitud pendiente o enviar otra antes de 30 segundos después de resolverla: la Function debe rechazarla.
 - Confirmar que las escrituras directas de compras y cash-outs desde el cliente sean rechazadas, incluso para el admin.
 - Como admin, confirmar y rechazar solicitudes pendientes. El jugador debe ver el resultado en tiempo real y recibir push de resolución.
@@ -64,6 +67,9 @@
 - Revisar los resultados por jugador: compras confirmadas, fichas retiradas y ganancia o pérdida. Incluir salidas corregidas y reingresos; los pagos anticipados y finales no deben alterar la ganancia. La suma de resultados debe ser cero.
 - Al recibir el cierre antes que sus transferencias, mostrar la sincronización de la liquidación final y bloquear los pagos y la exportación hasta completar los registros guardados.
 - Copiar importe y resumen; comprobar que **Mis pagos y cobros** excluye operaciones de terceros y **Toda la mesa** incluye todas. El resumen debe distinguir pendientes, pagados y liquidación preliminar. El botón de WhatsApp debe abrir un borrador para que el usuario elija el destinatario y envíe.
+- Como receptor, guardar un alias opcional. Como pagador, copiar el alias y el monto desde el pago pendiente. Verificar que otro jugador no pueda consultar ese alias y que deje de estar disponible al marcar el pago como recibido.
+- Reabrir una partida cerrada con pagos pendientes y pagados. Confirmar que el diálogo muestre los importes, las personas con saldos pendientes y qué pagos se conservan para la nueva liquidación.
+- Con una partida ya cargada, cortar la red durante el recuento, editar fichas y recargar la PWA instalada. Verificar la última sincronización, la edición local y el bloqueo del envío hasta que se confirmen los datos del servidor.
 - Comprobar en móvil que no haya desbordamiento horizontal, que los botones sean accesibles y que la barra inferior no tape el formulario.
 - Repetir con nombres de 80 caracteres y motivos largos; los nombres deben envolver y los importes seguir visibles. Durante el guardado de perfil o agregado de jugadores, bloquear la edición. Al abrir un diálogo, Tab y Shift+Tab deben mantener el foco dentro incluso si hay un formulario deshabilitado.
 
@@ -104,19 +110,38 @@
 - `npm.cmd run test:rules` inicia Firestore Emulator y prueba los permisos críticos.
 - `npm.cmd run check:project` valida configuración, sintaxis, manifiesto y service worker.
 - `npm.cmd run build` valida la compilación de producción.
+- `npm.cmd run test:e2e` inicia los emuladores con un proyecto de demostración y ejecuta Playwright. Instalar antes Chromium con `npx playwright install chromium` o usar un Chrome disponible definiendo `PLAYWRIGHT_CHANNEL=chrome`.
 - `npm.cmd run test:rules` también ejecuta operaciones reales contra Firestore Emulator para validar cronología atómica, permisos de pagos, concurrencia, correcciones y cierres.
 
+## Recuperación y operaciones concurrentes
+
+- Durante el alta de un invitado, interrumpir la respuesta después de guardar, recargar y reintentar. Debe haber un único asiento y un movimiento. Agregar otro invitado con el mismo nombre en una operación independiente debe crear otro asiento.
+- Registrar $1.000 en efectivo sobre una deuda de $2.000, perder la respuesta, recargar y reintentar. Confirmar un solo comprobante y saldo de $1.000. Un intento sin guardar que corresponde a otro cierre debe rechazarse.
+- Ejecutar `npm run check:svelte` para comprobar los tipos de JavaScript y Svelte con el modo estricto de `jsconfig.json`.
+
 ## Historial, estadísticas y cronología
+
+- Con 30 partidas cerradas, cargar la segunda página, cerrar otra partida y reabrirla. La lista debe mostrar 30, 31 y 30 partidas. Cambiar el filtro debe volver a la primera página.
+- Comparar las estadísticas mensuales con el historial completo, incluidos cierres a medianoche de Argentina, fechas nulas, registros históricos, reaperturas y asientos vinculados después del cierre. Verificar que otra cuenta no pueda leer ni alterar los resúmenes.
+
 
 - Verificar que el resultado de cada partida sea igual en Historial y Estadísticas, incluyendo compras anuladas, salidas corregidas y jugadores reactivados. Los pagos anticipados y transferencias no deben contarse como ganancias nuevas.
 - Filtrar una partida anterior a las primeras 25 filas: debe aparecer sin cargar páginas manualmente. Probar fechas inclusivas, cierres después de medianoche UTC pero dentro del día anterior en Argentina, lugares sin nombre y fechas invertidas.
 - Comparar la curva acumulada con la suma cronológica del detalle filtrado. Probar períodos con pérdidas, empate, una sola partida y ningún resultado. Explorar el gráfico con teclado y en móvil.
+- Filtrar por mesa habitual o lugar y exportar el CSV personal. Comparar el total, la mediana y la cantidad de filas con el período elegido. Probar partidas cerradas antes y después de guardar el resumen por jugador.
 - Abrir el registro de movimientos como miembro y verificar actualizaciones en vivo, filtros por tipo y búsqueda por persona o motivo. Cerrar el desplegable debe cancelar su suscripción.
 - Confirmar, corregir, rechazar y anular compras/salidas/pagos. Cada acción debe conservar su propio autor y fecha de servidor. Las correcciones de fichas y receptor deben mostrar los cambios y el motivo opcional ingresado.
 - Marcar un pago, deshacer y volver a marcar: deben quedar los tres eventos. Dos solicitudes concurrentes para el mismo estado no deben duplicar eventos. Un usuario sin permisos no debe modificar ni el pago ni el registro.
 - Intentar crear, modificar o eliminar un evento desde el cliente, incluso como admin: debe rechazarse. Un usuario externo no puede leer el registro.
 - En partidas antiguas, los datos faltantes deben aparecer como autor o fecha no registrados. No inferir quién confirmó una compra a partir del admin actual.
 - Verificar la entrega conjunta de Functions, Firestore Rules y Hosting y recargar clientes antiguos antes de probar pagos.
+
+## Invitaciones y propuestas
+
+- Abrir una invitación en otro teléfono, registrarse y confirmar el ingreso. Debe sumarse un asiento sin compra inicial. Abrir otra vez el enlace con esa cuenta y verificar que haya un solo asiento.
+- Generar un enlace personal de asiento y abrirlo con la cuenta del invitado. Verificar que se conserven el lugar, las compras y el resultado. Una segunda cuenta no debe poder vincular ese asiento.
+- Probar un enlace vencido y uno de ingreso general cuando ya empezó el cierre. Ambos deben explicar por qué no se puede usar el enlace.
+- Enviar una propuesta, cambiar su estado como administrador global y actualizar **Mis propuestas** con la cuenta autora. Las demás cuentas solo deben poder listar sus propias propuestas.
 
 ## Migración de datos activos
 

@@ -1,3 +1,4 @@
+/** @param {number[]} playerTotals */
 export function calculateAverageEntry(playerTotals) {
   const fundedPlayers = playerTotals.filter((total) => total > 0)
   if (fundedPlayers.length === 0) return 0

@@ -1,3 +1,4 @@
+/** @param {number} averageEntry */
 export function getQuickBuyinAmounts(averageEntry) {
   if (!Number.isFinite(averageEntry) || averageEntry < 4000) return []
   const maximum = Math.min(Math.floor(averageEntry), 100_000_000)

@@ -1,4 +1,4 @@
-import { db, functions } from '../firebase.js'
+import { auth, db, functions } from '../firebase.js'
 import {
   collection,
   getDoc,
@@ -11,44 +11,70 @@ import {
   limit,
 } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
+import { pendingRequest, sendRecoverableRequest } from '../utils/recoverableRequest.js'
 
 const col = collection(db, 'sessions')
 
-export async function createSession({ hostName, players }) {
-  const create = httpsCallable(functions, 'createSession')
-  const result = await create({ hostName, players })
-  return result.data.sessionId
+const creationKey = () => `pokertrack:create-session:${auth.currentUser?.uid}`
+
+export function getPendingSessionCreation() {
+  return pendingRequest(creationKey())
 }
 
+/** @param {{hostName: string, groupName: string, players: Player[], preparationMs: number}} data */
+export async function createSession(data) {
+  const result = await sendRecoverableRequest(creationKey(), data, httpsCallable(functions, 'createSession'))
+  return /** @type {{ sessionId: string }} */ (result.data).sessionId
+}
+
+/** @param {string} userId */
+export async function getOwnedGroups(userId) {
+  const owned = await getDocs(query(collection(db, 'groups'), where('ownerId', '==', userId)))
+  return owned.docs.map((item) => item.data().name).sort((left, right) => left.localeCompare(right, 'es-AR'))
+}
+
+/** @param {string} sessionId */
+const playersKey = (sessionId) => `pokertrack:add-players:${auth.currentUser?.uid}:${sessionId}`
+
+/** @param {string} sessionId @returns {Player[] | null} */
+export function pendingPlayers(sessionId) {
+  return pendingRequest(playersKey(sessionId))?.players ?? null
+}
+
+/** @param {{sessionId: string, players: Player[]}} options */
 export async function addPlayersToSession({ sessionId, players }) {
-  const addPlayers = httpsCallable(functions, 'addPlayersToSession')
-  const result = await addPlayers({ sessionId, players })
-  return result.data.added
+  const result = await sendRecoverableRequest(playersKey(sessionId), { sessionId, players }, httpsCallable(functions, 'addPlayersToSession'))
+  return /** @type {{ added: { playerId: string, seatNumber: number }[] }} */ (result.data).added
 }
 
+/** @param {{sessionId: string, newAdminId: string}} options */
 export async function transferSessionAdmin({ sessionId, newAdminId }) {
   const transfer = httpsCallable(functions, 'transferSessionAdmin')
   const result = await transfer({ sessionId, newAdminId })
   return result.data
 }
 
+/** @param {{sessionId: string, stage: string, draftEdits?: Record<string, number|null>}} options */
 export async function setSessionStage({ sessionId, stage, draftEdits }) {
   const updateStage = httpsCallable(functions, 'setSessionStage')
   const result = await updateStage({ sessionId, stage, ...(draftEdits === undefined ? {} : { draftEdits }) })
   return result.data
 }
 
+/** @param {string} id */
 export async function getSession(id) {
   const snap = await getDoc(doc(db, 'sessions', id))
-  return snap.exists() ? { id: snap.id, ...snap.data() } : null
+  return snap.exists() ? /** @type {PokerSession} */ ({ ...snap.data(), id: snap.id }) : null
 }
 
+/** @param {string} userId */
 export async function getActiveSessions(userId) {
   const q = activeSessionsQuery(userId)
   const snap = await getDocs(q)
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+  return snap.docs.map((d) => /** @type {PokerSession} */ ({ ...d.data(), id: d.id }))
 }
 
+/** @param {string} userId */
 function activeSessionsQuery(userId) {
   return query(
     col,
@@ -58,12 +84,14 @@ function activeSessionsQuery(userId) {
   )
 }
 
+/** @param {string} userId */
 export async function getHistory(userId) {
   const q = historyQuery(userId)
   const snap = await getDocs(q)
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+  return snap.docs.map((d) => /** @type {PokerSession} */ ({ ...d.data(), id: d.id }))
 }
 
+/** @param {string} userId */
 function historyQuery(userId) {
   return query(
     col,
@@ -73,26 +101,39 @@ function historyQuery(userId) {
   )
 }
 
+/** @param {string} id @param {Listener<PokerSession | null>} callback @param {ErrorHandler} onError */
 export function listenSession(id, callback, onError) {
   return onSnapshot(
-    doc(db, 'sessions', id),
-    (snap) => callback(snap.exists() ? { id: snap.id, ...snap.data() } : null),
+    doc(db, 'sessions', id), { includeMetadataChanges: true },
+    (snap) => callback(snap.exists() ? /** @type {PokerSession} */ ({ ...snap.data(), id: snap.id }) : null, snap.metadata),
     onError
   )
 }
 
+/** @param {string} userId @param {(sessions: PokerSession[]) => void} callback @param {ErrorHandler} onError */
 export function listenActiveSessions(userId, callback, onError) {
   return onSnapshot(
     activeSessionsQuery(userId),
-    (snap) => callback(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    (snap) => callback(snap.docs.map((d) => /** @type {PokerSession} */ ({ ...d.data(), id: d.id }))),
     onError
   )
 }
 
+/** @param {string} userId @param {(sessions: PokerSession[]) => void} callback @param {ErrorHandler} onError */
 export function listenHistory(userId, callback, onError, resultLimit = 25) {
   return onSnapshot(
     query(historyQuery(userId), limit(resultLimit + 1)),
-    (snap) => callback(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    (snap) => callback(snap.docs.map((d) => /** @type {PokerSession} */ ({ ...d.data(), id: d.id }))),
+    onError
+  )
+}
+
+/** @param {string} status @param {(sessions: PokerSession[]) => void} callback @param {ErrorHandler} onError */
+export function listenManagedSessions(status, callback, onError, resultLimit = 25) {
+  const dateField = status === 'closed' ? 'closedAt' : 'createdAt'
+  return onSnapshot(
+    query(col, where('status', '==', status), orderBy(dateField, 'desc'), limit(resultLimit + 1)),
+    (snap) => callback(snap.docs.map((item) => /** @type {PokerSession} */ ({ ...item.data(), id: item.id }))),
     onError
   )
 }

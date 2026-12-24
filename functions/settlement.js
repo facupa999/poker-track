@@ -1,9 +1,12 @@
 import { playerKey } from './sessionPlayers.js'
 
+/** @param {Player[]} players @param {Buyin[]} buyins @param {Cashout[]} cashouts @param {EarlyExit[]} earlyExits @param {Payment[]} advancePayments */
 function calculateBalances(players, buyins, cashouts, earlyExits, advancePayments) {
   const totals = new Map(players.map((player) => [playerKey(player), 0]))
+  /** @param {string} playerId @param {number} amount */
   const add = (playerId, amount) => {
-    if (totals.has(playerId)) totals.set(playerId, totals.get(playerId) + amount)
+    const current = totals.get(playerId)
+    if (current !== undefined) totals.set(playerId, current + amount)
   }
   for (const buyin of buyins) {
     if (buyin.status === 'confirmed') add(buyin.playerId, buyin.amount)
@@ -20,6 +23,7 @@ function calculateBalances(players, buyins, cashouts, earlyExits, advancePayment
   return totals
 }
 
+/** @param {Player[]} players @param {Buyin[]} buyins @param {Cashout[]} cashouts @param {EarlyExit[]} earlyExits @param {Payment[]} advancePayments */
 export function settlementValidationError(players, buyins, cashouts, earlyExits = [], advancePayments = [], { maxAmount = Number.MAX_SAFE_INTEGER } = {}) {
   if (!Array.isArray(players) || players.length === 0) return 'La partida no tiene jugadores'
   const playerIds = players.map((player) => player && playerKey(player))
@@ -30,6 +34,7 @@ export function settlementValidationError(players, buyins, cashouts, earlyExits 
   if (players.some((player) => !['active', 'departed'].includes(player.state || 'active'))) {
     return 'Hay jugadores con una salida sin resolver'
   }
+  /** @param {number} amount */
   const validAmount = (amount, allowZero = false) => Number.isSafeInteger(amount)
     && amount <= maxAmount && (allowZero ? amount >= 0 : amount > 0)
   const confirmedBuyins = buyins.filter((buyin) => buyin.status === 'confirmed')
@@ -69,17 +74,30 @@ export function settlementValidationError(players, buyins, cashouts, earlyExits 
   return ''
 }
 
+/** @param {Player[]} players @param {Buyin[]} buyins @param {Cashout[]} cashouts @param {EarlyExit[]} earlyExits @param {Payment[]} advancePayments */
 export function calculateTransfers(players, buyins, cashouts, earlyExits = [], advancePayments = []) {
-  const totals = calculateBalances(players, buyins, cashouts, earlyExits, advancePayments)
+  return transfersForBalances(calculateBalances(players, buyins, cashouts, earlyExits, advancePayments))
+}
 
+/** @param {Transfer[]} transfers */
+export function transferBalances(transfers) {
+  const totals = new Map()
+  for (const { from, to, amount } of transfers) {
+    totals.set(from, (totals.get(from) || 0) + amount)
+    totals.set(to, (totals.get(to) || 0) - amount)
+  }
+  return totals
+}
+
+/** @param {Map<string, number>} totals */
+export function transfersForBalances(totals) {
   const debts = []
   const credits = []
-  for (const player of players) {
-    const id = playerKey(player)
-    const net = totals.get(id)
+  for (const [id, net] of totals) {
     if (net > 0) debts.push({ playerId: id, net })
     if (net < 0) credits.push({ playerId: id, net: -net })
   }
+  /** @type {(a: {net: number, playerId: string}, b: {net: number, playerId: string}) => number} */
   const byAmountThenId = (a, b) => b.net - a.net || (a.playerId < b.playerId ? -1 : a.playerId > b.playerId ? 1 : 0)
   debts.sort(byAmountThenId)
   credits.sort(byAmountThenId)

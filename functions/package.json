@@ -5,6 +5,7 @@
   "scripts": {
     "serve": "firebase emulators:start --only functions",
     "deploy": "firebase deploy --only functions",
+    "grant:global-admin": "node scripts/grant-global-admin.js",
     "migrate:active:dry-run": "node scripts/migrate-active-sessions.js",
     "migrate:active": "node scripts/migrate-active-sessions.js --apply"
   },

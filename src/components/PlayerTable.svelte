@@ -1,7 +1,9 @@
 <script>
+  import { tick } from 'svelte'
   import { confirmBuyin, rejectBuyin, cancelBuyin } from '../lib/services/buyinService.js'
   import { calculateAverageEntry } from '../lib/utils/playerTotals.js'
 
+  /** @type {{players: Player[], buyins: (Buyin & {id: string})[], currentUserId: string, isAdmin: boolean, disabled?: boolean, pendingInPanel?: boolean, onBuyin?: (player: Player) => void}} */
   let { players, buyins, currentUserId, isAdmin, disabled = false, pendingInPanel = false, onBuyin } = $props()
 
   let rows = $derived(
@@ -19,7 +21,12 @@
   let busyBuyinId = $state('')
   let cancellingBuyinId = $state('')
   let cancelReason = $state('')
+  /** @type {HTMLInputElement | null} */
+  let reasonInput = $state(null)
+  /** @type {HTMLElement} */
+  let cancelTrigger
 
+  /** @param {{id: string}} buyin @param {string} action */
   async function resolveBuyin(buyin, action) {
     actionError = ''
     busyBuyinId = buyin.id
@@ -33,10 +40,20 @@
     }
   }
 
-  function beginCancel(buyinId) {
+  /** @param {string} buyinId @param {HTMLElement} trigger */
+  async function beginCancel(buyinId, trigger) {
+    cancelTrigger = trigger
     cancellingBuyinId = buyinId
     cancelReason = ''
     actionError = ''
+    await tick()
+    reasonInput?.focus()
+  }
+
+  async function abandonCancel() {
+    cancellingBuyinId = ''
+    await tick()
+    cancelTrigger?.focus()
   }
 
   async function submitCancel() {
@@ -64,7 +81,8 @@
         <span class="name">
           {#if row.seatNumber}<span class="seat">Lugar {row.seatNumber}</span>{/if}
           {row.displayName}
-          {#if !row.userId}<span class="badge">inv</span>{/if}
+          {#if !row.userId}<span class="badge">invitado</span>{/if}
+          {#if row.userId === currentUserId}<span class="badge">vos</span>{/if}
           {#if (row.state || 'active') === 'departed'}<span class="state-badge departed">retirado</span>{/if}
           {#if row.state === 'exit_pending'}<span class="state-badge pending-exit">salida pendiente</span>{/if}
           {#if isAdmin && row.pending.length > 0}
@@ -79,21 +97,21 @@
         <span class="chip {b.status}">
           ${b.amount.toLocaleString()}
           {#if b.status === 'confirmed'}
-            <span class="ok">✓</span>
+            <span class="ok" aria-hidden="true">✓</span><span class="sr-only">confirmada</span>
             {#if b.cancellationRequest}<span class="pend">Cancelación pendiente</span>{/if}
             {#if (row.state || 'active') === 'active' && (isAdmin || (row.userId === currentUserId && !b.cancellationRequest))}
               <button
                 class="btn-cancel-chip"
-                onclick={() => beginCancel(b.id)}
+                onclick={(event) => beginCancel(b.id, event.currentTarget)}
                 title={isAdmin ? 'Cancelar compra' : 'Solicitar cancelación'}
-                aria-label={isAdmin ? 'Cancelar compra' : 'Solicitar cancelación'}
+                aria-label={`${isAdmin ? 'Cancelar' : 'Solicitar cancelación de'} compra de $${b.amount.toLocaleString('es-AR')} de ${row.displayName}`}
                 disabled={disabled || busyBuyinId === b.id}
               >✗</button>
             {/if}
-          {:else if b.status === 'pending'}<span class="pend">⏳</span>
-          {:else if b.status === 'rejected'}<span class="no">✗</span>
+          {:else if b.status === 'pending'}<span class="pend" aria-hidden="true">⏳</span><span class="sr-only">pendiente</span>
+          {:else if b.status === 'rejected'}<span class="no" aria-hidden="true">✗</span><span class="sr-only">rechazada</span>
           {:else if b.status === 'cancelled'}
-            <span class="canc">—</span>
+            <span class="canc" aria-hidden="true">—</span><span class="sr-only">cancelada</span>
             {#if b.cancelReason}
               <span class="reason">Motivo: {b.cancelReason}</span>
             {/if}
@@ -105,9 +123,9 @@
       {#if row.buyins.some((buyin) => buyin.id === cancellingBuyinId)}
         <div class="cancel-panel">
           <label for="cancel-reason-{cancellingBuyinId}">Motivo de cancelación</label>
-          <input id="cancel-reason-{cancellingBuyinId}" bind:value={cancelReason} maxlength="240" disabled={busyBuyinId === cancellingBuyinId} />
+          <input id="cancel-reason-{cancellingBuyinId}" bind:this={reasonInput} bind:value={cancelReason} maxlength="240" disabled={busyBuyinId === cancellingBuyinId} />
           <div class="cancel-actions">
-            <button class="btn-secondary" onclick={() => cancellingBuyinId = ''} disabled={busyBuyinId === cancellingBuyinId}>Volver</button>
+            <button class="btn-secondary" onclick={abandonCancel} disabled={busyBuyinId === cancellingBuyinId}>Volver</button>
             <button class="btn-reject" onclick={submitCancel} disabled={!cancelReason.trim() || busyBuyinId === cancellingBuyinId || disabled}>{isAdmin ? 'Cancelar compra' : 'Solicitar cancelación'}</button>
           </div>
         </div>
@@ -127,7 +145,7 @@
         </div>
       {/if}
       {#if onBuyin && (row.state || 'active') === 'active' && (isAdmin || row.userId === currentUserId)}
-        <button class="add-buyin" onclick={() => onBuyin(row)} disabled={disabled || row.pending.length > 0}>
+        <button class="add-buyin" onclick={() => onBuyin(row)} aria-label={row.pending.length > 0 ? `Compra pendiente de ${row.displayName}` : `Agregar compra para ${row.displayName}`} disabled={disabled || row.pending.length > 0}>
           {row.pending.length > 0 ? 'Compra pendiente' : '+ Agregar compra'}
         </button>
       {/if}
@@ -245,8 +263,8 @@
     border: none;
     color: var(--danger);
     cursor: pointer;
-    width: 32px;
-    height: 32px;
+    width: 44px;
+    height: 44px;
     margin: -0.35rem -0.4rem -0.35rem 0;
     font-size: 0.78rem;
     padding: 0;
@@ -260,6 +278,7 @@
   .pend { color: var(--warning); }
   .no { color: var(--danger); }
   .canc { color: var(--text-secondary); }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
   .pot-summary {
     background: linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 74%, var(--success)));

@@ -1,0 +1,48 @@
+name: Validar aplicación
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Instalar dependencias
+        run: |
+          npm ci
+          npm ci --prefix functions
+          npm install --global firebase-tools@15.24.0
+      - name: Validar código, reglas y compilación
+        run: npm run check
+      - name: Instalar Chromium de Playwright
+        run: npx playwright install --with-deps --only-shell chromium
+      - name: Probar el flujo desde el navegador
+        run: npm run test:e2e
+      - name: Guardar trazas si una prueba falla
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: trazas-playwright
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7

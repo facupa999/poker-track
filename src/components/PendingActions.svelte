@@ -3,11 +3,14 @@
   import { resolveEarlyExit, resolveAdvancePayment } from '../lib/services/earlyExitService.js'
   import { userFacingError } from '../lib/utils/errors.js'
 
+  /** @type {{players: Player[], buyins: (Buyin & {id:string})[], earlyExits: ExitRecord[], advancePayments: PaymentRecord[], disabled?: boolean}} */
   let { buyins, earlyExits, advancePayments, players, disabled = false } = $props()
   let busyKey = $state('')
   let error = $state('')
   let message = $state('')
+  /** @param {number} amount */
   const money = (amount) => '$' + Number(amount).toLocaleString('es-AR')
+  /** @param {string} id */
   const nameOf = (id) => players.find((player) =>
     (player.userId || player.playerId || player.displayName) === id)?.displayName || 'Jugador'
 
@@ -18,7 +21,7 @@
     })),
     ...buyins.filter((item) => item.cancellationRequest).map((item) => ({
       key: `cancel-buyin-${item.id}`, id: item.id, type: 'cancel-buyin', label: 'Cancelar compra',
-      detail: `${nameOf(item.playerId)} · ${money(item.amount)} · ${item.cancellationRequest.reason}`,
+      detail: `${nameOf(item.playerId)} · ${money(item.amount)} · ${item.cancellationRequest?.reason}`,
     })),
     ...earlyExits.filter((item) => item.status === 'pending').map((item) => ({
       key: `exit-${item.id}`, id: item.id, type: 'exit', label: 'Salida anticipada',
@@ -30,6 +33,7 @@
     })),
   ])
 
+  /** @param {{key: string, id: string, type: string, label: string}} item @param {boolean} accept */
   async function resolve(item, accept) {
     if (disabled || busyKey) return
     busyKey = item.key

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { buildPlayerResults, cumulativeResults, filterPlayerResults, sessionDateKey, summarizePlayerResults } from './playerStats.js'
+import { buildPlayerResults, cumulativeResults, resultDateBounds, sessionDateKey, summarizePlayerResults, tableOptions } from './playerStats.js'
+import { personalResultsCSV } from './personalResultsCSV.js'
+/** @param {string} date */
 const at = (date) => ({ seconds: new Date(date).getTime() / 1000 })
 
 describe('resultados e historial', () => {
@@ -21,11 +23,9 @@ describe('resultados e historial', () => {
   it('usa el día de Argentina y extremos inclusivos para los filtros', () => {
     const closedAt = at('2026-09-08T02:59:59Z')
     expect(sessionDateKey(closedAt)).toBe('2026-09-07')
-    const rows = [{ sessionId: 'a', closedAt, sessionLocation: 'Casa de Juan' }, { sessionId: 'b', closedAt: null, sessionLocation: '' }]
-    expect(filterPlayerResults(rows, { from: '2026-09-07', to: '2026-09-07', location: 'place:Casa de Juan' })).toEqual([rows[0]])
-    expect(filterPlayerResults(rows, { from: '2026-09-08' })).toEqual([])
-    expect(filterPlayerResults(rows, { from: '2026-09-09', to: '2026-09-07' })).toEqual([])
-    expect(filterPlayerResults(rows, { location: 'none' })).toEqual([rows[1]])
+    const { lower, upper } = resultDateBounds({ from: '2026-09-07', to: '2026-09-07' })
+    expect(lower?.toISOString()).toBe('2026-09-07T03:00:00.000Z')
+    expect(upper?.toISOString()).toBe('2026-09-08T03:00:00.000Z')
   })
 
   it('acumula cronológicamente los resultados filtrados desde cero, incluyendo pérdidas y empates', () => {
@@ -36,8 +36,33 @@ describe('resultados e historial', () => {
     ]
     expect(cumulativeResults(rows).map((row) => row.cumulative)).toEqual([2000, -1000, -1000])
     expect(rows[0].sessionId).toBe('b')
-    const filtered = filterPlayerResults(rows, { location: 'place:A' })
+    const filtered = rows.filter((row) => row.sessionLocation === 'A')
     expect(cumulativeResults(filtered).map((row) => row.cumulative)).toEqual([-3000, -3000])
-    expect(summarizePlayerResults(rows)).toMatchObject({ totalNet: -1000, profitableSessions: 1, sessionsPlayed: 3 })
+    expect(summarizePlayerResults(rows)).toMatchObject({ totalNet: -1000, profitableSessions: 1, sessionsPlayed: 3, medianNet: 0 })
+    expect(summarizePlayerResults(rows.slice(0, 2)).medianNet).toBe(-500)
+    expect(summarizePlayerResults([]).medianNet).toBeNull()
+  })
+
+  it('prefiere el resultado congelado al cierre y conserva mesas con distinto ID y mismo nombre', () => {
+    const sessions = [
+      { id: 'a', status: 'closed', groupId: 'one', groupName: 'Viernes', playerResults: { u: { buyins: 3000, cashouts: 7000 } } },
+      { id: 'b', status: 'closed', groupId: 'two', groupName: 'Viernes', location: 'Casa de Juan' },
+      { id: 'c', status: 'closed', groupId: 'one', groupName: 'Nombre anterior' },
+    ]
+    expect(buildPlayerResults('u', sessions, [{ sessionId: 'a', playerId: 'u', status: 'confirmed', amount: 9000 }])[0])
+      .toMatchObject({ buyins: 3000, cashouts: 7000, net: 4000 })
+    expect(tableOptions(sessions)).toEqual([
+      { value: 'place:Casa de Juan', label: 'Casa de Juan' },
+      { value: 'group:one', label: 'Viernes' },
+      { value: 'group:two', label: 'Viernes' },
+    ])
+  })
+
+  it('exporta CSV personal con nombres entrecomillados y resultados negativos numéricos', () => {
+    const csv = personalResultsCSV([{
+      closedAt: at('2026-09-08T02:00:00Z'), sessionName: 'Partida, "A"', groupName: '+Viernes',
+      sessionLocation: 'Línea\n2', buyins: 4000, cashouts: 1000, net: -3000,
+    }])
+    expect(csv).toContain(`"2026-09-07","Partida, ""A""","'+Viernes","Línea\n2","4000","1000","-3000"`)
   })
 })

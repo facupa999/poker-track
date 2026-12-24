@@ -1,4 +1,5 @@
 <script>
+  /** @type {InstallPrompt | null} */
   let deferredPrompt = $state(null)
   let isIOS = $state(/iPad|iPhone|iPod/.test(navigator.userAgent))
   let isStandalone = $state(
@@ -13,6 +14,7 @@
       deferredPrompt = window.__deferredPrompt
       return
     }
+    /** @param {InstallPrompt} e */
     const handler = (e) => {
       e.preventDefault()
       window.__deferredPrompt = e

@@ -1,14 +1,18 @@
 <script>
   import { cumulativeResults, sessionDateKey } from '../lib/utils/playerStats.js'
+  /** @type {{sessions: ResultRow[]}} */
   let { sessions } = $props()
   let selected = $state(0)
   let points = $derived(cumulativeResults(sessions))
   let maximum = $derived(Math.max(0, ...points.map((point) => point.cumulative)))
   let minimum = $derived(Math.min(0, ...points.map((point) => point.cumulative)))
+  /** @param {number} value */
   const y = (value) => 180 - (value - minimum) / (maximum - minimum || 1) * 150
+  /** @param {number} index */
   const x = (index) => 80 + index / (points.length || 1) * 470
   let line = $derived([`${x(0)},${y(0)}`, ...points.map((point, index) => `${x(index + 1)},${y(point.cumulative)}`)].join(' '))
   let focused = $derived(points[Math.min(Number(selected), points.length - 1)])
+  /** @param {number} number */
   const money = (number) => (number > 0 ? '+' : number < 0 ? '−' : '') + '$' + Math.abs(number).toLocaleString('es-AR')
 </script>
 
@@ -16,7 +20,7 @@
   <h2>Resultado acumulado</h2>
   <p>Empieza en $0 y suma el resultado de cada partida incluida en los filtros.</p>
   {#if points.length > 0}
-    <svg viewBox="0 0 580 215" role="img" aria-label={`Resultado acumulado de ${points.length} partidas: ${money(points.at(-1).cumulative)}`}>
+    <svg viewBox="0 0 580 215" role="img" aria-label={`Resultado acumulado de ${points.length} partidas: ${money(points[points.length - 1].cumulative)}`}>
       <line x1="80" x2="550" y1={y(0)} y2={y(0)} class="zero" />
       <text x="73" y="30" text-anchor="end">{money(maximum)}</text>
       <text x="73" y="185" text-anchor="end">{money(minimum)}</text>

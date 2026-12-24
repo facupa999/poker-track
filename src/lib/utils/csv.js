@@ -1,3 +1,4 @@
+/** @param {{session: Omit<PokerSession, 'id'|'createdBy'>, buyins: Buyin[], cashouts: Cashout[], earlyExits?: EarlyExit[], advancePayments?: Omit<Payment, 'fromPlayerId'|'toPlayerId'>[], transfers: NamedTransfer[]}} options */
 export function sessionToCSV({ session, buyins, cashouts, earlyExits = [], advancePayments = [], transfers }) {
   const rows = []
 
@@ -40,7 +41,8 @@ export function sessionToCSV({ session, buyins, cashouts, earlyExits = [], advan
     rows.push('Pagos anticipados')
     rows.push('De,Para,Monto (ARS),Estado')
     for (const payment of advancePayments) {
-      rows.push(`"${payment.fromPlayerDisplayName}","${payment.toPlayerDisplayName}",${payment.amount},${payment.status}`)
+      const status = payment.method === 'cash' && payment.status === 'confirmed' ? 'Pagado en efectivo' : payment.status
+      rows.push(`"${payment.fromPlayerDisplayName}","${payment.toPlayerDisplayName}",${payment.amount},${status}`)
     }
     rows.push('')
   }
@@ -49,7 +51,7 @@ export function sessionToCSV({ session, buyins, cashouts, earlyExits = [], advan
     rows.push('Transferencias')
     rows.push('De,Para,Monto (ARS),Estado')
     for (const t of transfers) {
-      const status = t.status === 'paid' ? 'Pagada' : 'Pendiente'
+      const status = t.status === 'paid' ? (t.method === 'cash' ? 'Pagada en efectivo' : 'Pagada') : 'Pendiente'
       rows.push(`"${t.fromName}","${t.toName}",${t.amount},${status}`)
     }
   }
@@ -57,6 +59,7 @@ export function sessionToCSV({ session, buyins, cashouts, earlyExits = [], advan
   return rows.join('\n')
 }
 
+/** @param {string} csv @param {string} filename */
 export function downloadCSV(csv, filename) {
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
   const url = URL.createObjectURL(blob)

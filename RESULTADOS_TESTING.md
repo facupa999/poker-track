@@ -1,7 +1,15 @@
 # Resultados de testing — Poker Cash Tracker
 
 App: https://poker-track-ebb4e.web.app
-Fecha: 02/08/2026
+Inicio del registro: 02/08/2026
+
+## Validación local del 24/12/2026
+
+Pasaron las 79 pruebas unitarias, las 65 de reglas e integración y las 5 de Playwright en Chrome con emuladores de Firebase. Se verificaron los reintentos tras perder la respuesta y recargar, el registro mediante invitación con QR, la actualización del historial paginado y las estadísticas al cerrar y reabrir una partida.
+
+El chequeo estricto de Svelte terminó sin errores ni advertencias. Las auditorías de npm de la aplicación y Functions informaron cero vulnerabilidades. La compilación de producción se completó correctamente.
+
+El emulador de Functions usó Node 24 y el despliegue está configurado para Node 22. Quedan pendientes las pruebas en dispositivos reales de instalación de la PWA y de recepción y apertura de notificaciones. Esta validación no incluyó un despliegue.
 
 ## Cambios publicados y validados — 20/08/2026
 

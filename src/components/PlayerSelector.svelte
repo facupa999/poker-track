@@ -3,6 +3,7 @@
 
   let { selectedPlayers = $bindable([]), excludedPlayers = [], organizerName = '', search = $bindable(''), guestName = $bindable('') } = $props()
 
+  /** @type {ProfileOption[]} */
   let registered = $state([])
   let loading = $state(false)
   let loadError = $state('')
@@ -38,10 +39,12 @@
     }
   })
 
+  /** @param {ProfileOption} player */
   function registeredLabel(player) {
     return `${player.displayName} · usuario ${player.id.slice(0, 6)}`
   }
 
+  /** @param {Player} player @param {number} index */
   function selectedLabel(player, index) {
     if (player.userId) return `${player.displayName} · usuario ${player.userId.slice(0, 6)}`
     const duplicateNumber = selectedPlayers
@@ -52,6 +55,7 @@
     return duplicates > 1 ? `${player.displayName} · invitado ${duplicateNumber}` : player.displayName
   }
 
+  /** @param {ProfileOption} player */
   function addRegistered(player) {
     selectedPlayers = [...selectedPlayers, { userId: player.id, displayName: player.displayName }]
     registered = registered.filter((p) => p.id !== player.id)
@@ -68,6 +72,7 @@
     guestName = ''
   }
 
+  /** @param {number} idx */
   function remove(idx) {
     const removed = selectedPlayers[idx]
     selectedPlayers = selectedPlayers.filter((_, i) => i !== idx)

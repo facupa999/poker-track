@@ -1,19 +1,18 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isGlobalAdmin() {
+      return request.auth != null && request.auth.token.get('globalAdmin', false) == true;
+    }
+
     function session(sessionId) {
       return get(/databases/$(database)/documents/sessions/$(sessionId));
     }
 
     function isSessionMember(sessionId) {
-      return request.auth != null
+      return isGlobalAdmin() || (request.auth != null
         && (request.auth.uid in session(sessionId).data.playerIds
-          || session(sessionId).data.createdBy == request.auth.uid);
-    }
-
-    function isSessionAdmin(sessionId) {
-      return request.auth != null
-        && session(sessionId).data.get('adminId', session(sessionId).data.createdBy) == request.auth.uid;
+          || session(sessionId).data.createdBy == request.auth.uid));
     }
 
     function hasOnlyKeys(data, keys) {
@@ -26,6 +25,16 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
+
+      match /resultMonths/{month} {
+        allow read: if request.auth != null && request.auth.uid == userId;
+        allow write: if false;
+      }
+
+      match /resultIndex/state {
+        allow get: if request.auth != null && request.auth.uid == userId;
+        allow write: if false;
+      }
 
       match /devices/{deviceId} {
         allow read, delete: if request.auth != null && request.auth.uid == userId;
@@ -54,9 +63,9 @@ service cloud.firestore {
     match /sessions/{sessionId} {
       // Usar resource.data permite que Firestore autorice consultas por
       // playerIds, además de las lecturas individuales.
-      allow read: if request.auth != null
+      allow read: if isGlobalAdmin() || (request.auth != null
         && (request.auth.uid in resource.data.playerIds
-          || request.auth.uid == resource.data.createdBy);
+          || request.auth.uid == resource.data.createdBy));
       // La creación, las altas tardías, el pozo y el cierre se escriben
       // exclusivamente con Admin SDK desde Functions.
       allow create: if false;
@@ -68,27 +77,27 @@ service cloud.firestore {
     }
 
     match /buyins/{buyinId} {
-      allow read: if request.auth != null
-        && (resource.data.playerId == request.auth.uid || isSessionMember(resource.data.sessionId));
+      allow read: if isGlobalAdmin() || (request.auth != null
+        && (resource.data.playerId == request.auth.uid || isSessionMember(resource.data.sessionId)));
       // Altas, resoluciones y cancelaciones pasan por callables transaccionales.
       allow create, update, delete: if false;
     }
 
     match /cashouts/{cashoutId} {
-      allow read: if request.auth != null
-        && (resource.data.playerId == request.auth.uid || isSessionMember(resource.data.sessionId));
+      allow read: if isGlobalAdmin() || (request.auth != null
+        && (resource.data.playerId == request.auth.uid || isSessionMember(resource.data.sessionId)));
       // El conjunto completo se reemplaza en una transacción desde Functions.
       allow create, update, delete: if false;
     }
 
     match /earlyExits/{exitId} {
-      allow read: if request.auth != null
-        && (resource.data.playerId == request.auth.uid || isSessionMember(resource.data.sessionId));
+      allow read: if isGlobalAdmin() || (request.auth != null
+        && (resource.data.playerId == request.auth.uid || isSessionMember(resource.data.sessionId)));
       allow create, update, delete: if false;
     }
 
     match /advancePayments/{paymentId} {
-      allow read: if request.auth != null && isSessionMember(resource.data.sessionId);
+      allow read: if isGlobalAdmin() || isSessionMember(resource.data.sessionId);
       allow create, update, delete: if false;
     }
 
@@ -105,11 +114,30 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Las Functions publican la mesa privada al dueño y resuelven enlaces temporales.
+    match /groups/{groupId} {
+      allow read: if request.auth != null && resource.data.ownerId == request.auth.uid;
+      allow write: if false;
+    }
+
+    match /sessionInvites/{inviteId} {
+      allow read, write: if false;
+    }
+
     match /settlements/{settlementId} {
-      allow read: if request.auth != null && isSessionMember(resource.data.sessionId);
+      allow read: if isGlobalAdmin() || isSessionMember(resource.data.sessionId);
       // La liquidación se genera únicamente dentro de la Function callable de cierre.
       // Los cambios de pago también pasan por Functions para registrar autor y fecha.
       allow create, update, delete: if false;
+    }
+
+    // Functions crea cada sugerencia con authorId, title, description, status y createdAt.
+    match /suggestions/{suggestionId} {
+      allow read: if isGlobalAdmin() || (request.auth != null && resource.data.authorId == request.auth.uid);
+      allow create, delete: if false;
+      allow update: if isGlobalAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['pending', 'planned', 'implemented', 'declined'];
     }
   }
 }

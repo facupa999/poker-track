@@ -9,7 +9,9 @@
   let totalCashouts = $derived(rows.reduce((sum, row) => sum + row.cashouts, 0))
   let totalNet = $derived(totalCashouts - totalBuyins)
 
+  /** @param {number} amount */
   const money = (amount) => '$' + Math.abs(amount).toLocaleString('es-AR')
+  /** @param {number} amount */
   const signedMoney = (amount) => (amount > 0 ? '+' : amount < 0 ? '-' : '') + money(amount)
 </script>
 

@@ -1,18 +1,23 @@
 <script>
   import { link, push } from 'svelte-spa-router'
   import { login, loginWithGoogle, resetPassword } from '../lib/auth.js'
-  import { destinationAfterAuth } from '../lib/navigation.js'
-  import { userFacingError } from '../lib/utils/errors.js'
+  import { destinationAfterAuth, invitePath } from '../lib/navigation.js'
+  import { errorCode, userFacingError } from '../lib/utils/errors.js'
 
+  let { params } = $props()
+  let invitation = $derived(invitePath(params?.kind, params?.token))
   let email = $state('')
   let password = $state('')
   let error = $state('')
-  let loading = $state(false)
+  let pendingAction = $state('')
   let message = $state('')
+  const resetMessage = 'Si la cuenta admite contraseña, recibirás un enlace por email para configurarla.'
 
+  /** @param {SubmitEvent} event */
   async function handleSubmit(event) {
     event.preventDefault()
-    loading = true
+    if (pendingAction) return
+    pendingAction = 'email'
     error = ''
     message = ''
     try {
@@ -21,12 +26,13 @@
     } catch (cause) {
       error = userFacingError(cause, 'No se pudo iniciar sesión')
     } finally {
-      loading = false
+      pendingAction = ''
     }
   }
 
   async function handleGoogle() {
-    loading = true
+    if (pendingAction) return
+    pendingAction = 'google'
     error = ''
     message = ''
     try {
@@ -35,21 +41,23 @@
     } catch (cause) {
       error = userFacingError(cause, 'No se pudo iniciar sesión con Google')
     } finally {
-      loading = false
+      pendingAction = ''
     }
   }
 
   async function handleResetPassword() {
+    if (pendingAction) return
     error = ''
     message = ''
-    loading = true
+    pendingAction = 'reset'
     try {
       await resetPassword(email)
-      message = 'Si existe una cuenta con ese email, recibirás un enlace para recuperar la contraseña.'
+      message = resetMessage
     } catch (cause) {
-      error = userFacingError(cause, 'No se pudo enviar el enlace de recuperación')
+      if (errorCode(cause) === 'auth/user-not-found') message = resetMessage
+      else error = userFacingError(cause, 'No se pudo enviar el enlace de recuperación')
     } finally {
-      loading = false
+      pendingAction = ''
     }
   }
 </script>
@@ -58,19 +66,25 @@
   <div class="auth-card">
     <span class="brand-mark" aria-hidden="true">PT</span>
     <h1>Poker Track</h1>
-    <p class="sub">Ingresá a tu cuenta</p>
+    <p class="sub">{invitation ? 'Ingresá a tu cuenta para aceptar la invitación.' : 'Ingresá a tu cuenta'}</p>
     <form onsubmit={handleSubmit}>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       {#if message}<p class="success" role="status">{message}</p>{/if}
+      <button type="button" onclick={handleGoogle} disabled={Boolean(pendingAction)} aria-describedby="google-login-help">
+        {pendingAction === 'google' ? 'Conectando con Google…' : 'Ingresar con Google'}
+      </button>
+      <p class="method-help" id="google-login-help">Si creaste tu cuenta con Google, usá ese mismo botón para ingresar.</p>
+      <div class="divider">O ingresá con email</div>
       <label for="login-email">Email</label>
       <input id="login-email" type="email" bind:value={email} autocomplete="email" required />
       <label for="login-password">Contraseña</label>
-      <input id="login-password" type="password" bind:value={password} autocomplete="current-password" required />
-      <button type="submit" disabled={loading}>{loading ? 'Ingresando...' : 'Ingresar'}</button>
-      <button type="button" class="text-button" onclick={handleResetPassword} disabled={loading}>Olvidé mi contraseña</button>
-      <div class="divider">o</div>
-      <button type="button" class="google-btn" onclick={handleGoogle} disabled={loading}>Ingresar con Google</button>
-      <a href="/register" use:link>¿No tenés cuenta? Registrate</a>
+      <input id="login-password" type="password" bind:value={password} autocomplete="current-password" aria-describedby="login-password-help" required />
+      <p class="method-help password-help" id="login-password-help">Usá tu contraseña de Poker Track.</p>
+      <button type="submit" class="email-btn" disabled={Boolean(pendingAction)}>{pendingAction === 'email' ? 'Ingresando…' : 'Ingresar'}</button>
+      <button type="button" class="text-button" onclick={handleResetPassword} disabled={Boolean(pendingAction)}>
+        {pendingAction === 'reset' ? 'Enviando…' : 'Crear o recuperar contraseña'}
+      </button>
+      <a href={invitation ? invitation + '/register' : '/register'} use:link>¿No tenés cuenta? Registrate</a>
     </form>
   </div>
 </div>
@@ -87,8 +101,10 @@
   button { min-height: 48px; padding: 0.75rem; background: var(--primary); color: white; border: none; border-radius: var(--radius-sm); font-weight: 700; }
   button:hover { background: var(--primary-hover); }
   button:disabled { opacity: 0.6; }
-  .google-btn { background: var(--surface); color: var(--text); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; }
-  .google-btn:hover { background: var(--surface-alt); }
+  .email-btn { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+  .email-btn:hover { background: var(--surface-alt); }
+  .method-help { margin-top: -0.2rem; color: var(--text-secondary); font-size: 0.85rem; }
+  .password-help { text-align: left; }
   .divider { display: flex; align-items: center; gap: 1rem; color: var(--text-secondary); font-size: 0.85rem; }
   .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
   .error { color: var(--danger); font-size: 0.85rem; background: var(--danger-bg); padding: 0.5rem 0.75rem; border-radius: var(--radius-sm); }

@@ -1,7 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
 
 export const RATE_LIMITS = Object.freeze({
+  preparePlayerResults: { limit: 120, windowMs: 60 * 60 * 1000 },
   createSession: { limit: 10, windowMs: 60 * 60 * 1000 },
+  createInviteLink: { limit: 30, windowMs: 60 * 60 * 1000 },
+  joinFromInvite: { limit: 30, windowMs: 60 * 60 * 1000 },
   addPlayersToSession: { limit: 30, windowMs: 60 * 60 * 1000 },
   createBuyin: { limit: 60, windowMs: 60 * 60 * 1000 },
   resolveBuyin: { limit: 120, windowMs: 60 * 60 * 1000 },
@@ -18,6 +21,10 @@ export const RATE_LIMITS = Object.freeze({
   finalizeSession: { limit: 10, windowMs: 60 * 60 * 1000 },
   setSessionStage: { limit: 30, windowMs: 60 * 60 * 1000 },
   setSettlementStatus: { limit: 120, windowMs: 60 * 60 * 1000 },
+  setSettlementAlias: { limit: 30, windowMs: 60 * 60 * 1000 },
+  getSettlementAlias: { limit: 120, windowMs: 60 * 60 * 1000 },
+  recordSettlementCashPayment: { limit: 30, windowMs: 60 * 60 * 1000 },
+  submitSuggestion: { limit: 5, windowMs: 60 * 60 * 1000 },
 })
 
 export function stableDocumentId(...parts) {

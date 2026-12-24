@@ -1,18 +1,25 @@
 import { timestampMillis } from './playerStats.js'
 
+/** @type {Record<string, string>} */
 const titles = {
   session_created: 'Partida creada', session_closed: 'Partida cerrada', player_added: 'Jugador agregado',
+  guest_linked: 'Asiento de invitado vinculado',
   admin_changed: 'Administración transferida', player_reactivated: 'Jugador reactivado',
   closing_started: 'Cierre iniciado', closing_cancelled: 'Cierre cancelado', cashouts_saved: 'Fichas finales guardadas',
   buyin_created: 'Compra registrada', buyin_confirmed: 'Compra confirmada', buyin_rejected: 'Compra rechazada', buyin_cancelled: 'Compra anulada',
   exit_created: 'Salida solicitada', exit_confirmed: 'Salida confirmada', exit_rejected: 'Salida rechazada', exit_corrected: 'Fichas de salida corregidas',
   advance_created: 'Pago anticipado declarado', advance_confirmed: 'Pago anticipado recibido', advance_cancelled: 'Pago anticipado cancelado', advance_corrected: 'Receptor del pago corregido',
   settlement_paid: 'Transferencia marcada como pagada', settlement_reopened: 'Marca de pago deshecha',
+  settlement_cash_recorded: 'Pago en efectivo registrado', settlement_cash_cancelled: 'Registro de efectivo anulado',
 }
+/** @param {ActivityEvent} event */
 export const activityTitle = (event) => titles[event.type] || 'Movimiento registrado'
+/** @param {string} type */
 export const activityCategory = (type) => type.startsWith('buyin_') ? 'buyins' : type.startsWith('exit_') ? 'exits' : /^(advance|settlement)_/.test(type) ? 'payments' : 'table'
+/** @param {number} amount */
 const money = (amount) => '$' + Number(amount).toLocaleString('es-AR')
 
+/** @param {Pick<ActivityEvent, 'type'|'details'|'legacy'>} event */
 export function activityDescription(event) {
   const d = event.details || {}
   const parts = []
@@ -28,9 +35,13 @@ export function activityDescription(event) {
 }
 
 // Legacy records only expose known facts. Missing actors/timestamps remain unknown.
+/** @param {{ events: ActivityEvent[], session: Partial<PokerSession> & { id: string }, buyins?: (Partial<Buyin> & {id: string})[], cashouts?: Cashout[], earlyExits?: ExitRecord[], advancePayments?: PaymentRecord[], settlements?: (Partial<Payment> & {id: string})[] }} options */
 export function buildActivity({ events, session, buyins = [], cashouts = [], earlyExits = [], advancePayments = [], settlements = [] }) {
+  /** @type {ActivityEvent[]} */
   const legacy = []
+  /** @param {string | null | undefined} id */
   const name = (id) => session.players?.find((player) => (player.userId || player.playerId || player.displayName) === id)?.displayName || ''
+  /** @param {string} type @param {string} entityId @param {DateValue} occurredAt @param {string | null | undefined} actorId @param {ActivityDetails} [details] */
   const add = (type, entityId, occurredAt, actorId, details = {}) => legacy.push({
     id: `legacy:${type}:${entityId}`, type, entityId, occurredAt: occurredAt || null,
     actorId: actorId || null, actorName: name(actorId) || 'Autor no registrado', details, legacy: true,
@@ -52,6 +63,10 @@ export function buildActivity({ events, session, buyins = [], cashouts = [], ear
   }
   for (const item of advancePayments) {
     const details = { playerName: name(item.fromPlayerId) || item.fromPlayerDisplayName || 'Jugador', toName: name(item.toPlayerId) || item.toPlayerDisplayName || 'Jugador', amount: item.amount }
+    if (item.method === 'cash' && item.sourceSettlementId) {
+      add('settlement_cash_recorded', item.sourceSettlementId, item.createdAt, item.createdBy, details)
+      continue
+    }
     add(item.correctionOf ? 'advance_corrected' : 'advance_created', item.id, item.createdAt, item.createdBy, details)
     if (item.resolvedAt) add(item.status === 'cancelled' ? 'advance_cancelled' : 'advance_confirmed', item.id, item.resolvedAt, item.resolvedBy, details)
   }
@@ -63,7 +78,7 @@ export function buildActivity({ events, session, buyins = [], cashouts = [], ear
   }
   for (const item of settlements) {
     if (events.some((event) => event.entityId === item.id && event.type.startsWith('settlement_'))) continue
-    if (item.status === 'paid') add('settlement_paid', item.id, item.updatedAt, item.updatedBy, { playerName: name(item.fromPlayerId), toName: name(item.toPlayerId), amount: item.amount })
+    if (item.status === 'paid') add(item.method === 'cash' ? 'settlement_cash_recorded' : 'settlement_paid', item.id, item.updatedAt, item.updatedBy, { playerName: name(item.fromPlayerId), toName: name(item.toPlayerId), amount: item.amount })
   }
   const recorded = new Set(events.map((event) => `${event.type}:${event.entityId}`))
   return [...events, ...legacy.filter((event) => !recorded.has(`${event.type}:${event.entityId}`))]

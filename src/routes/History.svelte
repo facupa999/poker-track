@@ -1,35 +1,51 @@
 <script>
   import { push } from 'svelte-spa-router'
-  import { auth } from '../lib/auth.js'
-  import { listenPlayerStats } from '../lib/services/statsService.js'
-  import { filterPlayerResults, sessionDateKey } from '../lib/utils/playerStats.js'
+  import { requireUser } from '../lib/auth.js'
+  import { listenPlayerResults } from '../lib/services/statsService.js'
+  import { sessionDateKey } from '../lib/utils/playerStats.js'
   import ResultFilters from '../components/ResultFilters.svelte'
+  import ResultDownloadButton from '../components/ResultDownloadButton.svelte'
   import MobileNav from '../components/MobileNav.svelte'
   import { userFacingError } from '../lib/utils/errors.js'
 
+  /** @type {ResultRow[]} */
   let sessions = $state([])
   let loading = $state(true)
   let loadError = $state('')
   let retryVersion = $state(0)
-  let visibleLimit = $state(25)
+  let visible = $state(25)
+  let hasMore = $state(false)
+  let loadingMore = $state(false)
   let from = $state('')
   let to = $state('')
-  let location = $state('')
-  let filtered = $derived(filterPlayerResults(sessions, { from, to, location }))
-  let hasMore = $derived(filtered.length > visibleLimit)
-  $effect(() => { from; to; location; visibleLimit = 25 })
+  let table = $state('')
+  let filters = $derived({ from, to, table })
+  let invalidDates = $derived(Boolean(from && to && from > to))
+  $effect.pre(() => {
+    filters
+    visible = 25
+    sessions = []
+    hasMore = false
+  })
 
   $effect(() => {
     retryVersion
-    loading = true
+    const count = visible
+    loading = !invalidDates && count === 25
+    loadingMore = !invalidDates && count > 25
     loadError = ''
-    return listenPlayerStats(auth.currentUser.uid, (data) => {
-      sessions = data.sessions
+    if (invalidDates) return
+    return listenPlayerResults(requireUser().uid, filters, (page) => {
+      sessions = page.rows
+      hasMore = Boolean(page.cursor)
       loading = false
+      loadingMore = false
+      loadError = ''
     }, (cause) => {
       loading = false
+      loadingMore = false
       loadError = userFacingError(cause, 'No se pudo cargar el historial')
-    })
+    }, count)
   })
 </script>
 
@@ -40,23 +56,24 @@
   </header>
 
   <main>
+    <ResultFilters {sessions} bind:from bind:to bind:table />
     {#if loadError}
       <div class="error" role="alert">
         <p>{loadError}</p>
         <button onclick={() => retryVersion++}>Reintentar</button>
       </div>
     {:else if loading}
-      <p class="status">Cargando...</p>
-    {:else if sessions.length === 0}
-      <p class="status">Todavía no hay sesiones cerradas</p>
-    {:else}
-      <ResultFilters {sessions} bind:from bind:to bind:location />
-      <p class="result-count" role="status">{filtered.length} partida{filtered.length === 1 ? '' : 's'} encontrada{filtered.length === 1 ? '' : 's'}</p>
-      {#if filtered.length === 0}<p class="status">No hay partidas para estos filtros.</p>{/if}
+      <p class="status" role="status">Cargando historial…</p>
+    {:else if sessions.length === 0 && !invalidDates}
+      <p class="status" role="status">{from || to || table ? 'No hay partidas para estos filtros.' : 'Todavía no hay partidas cerradas.'}</p>
+    {:else if !invalidDates}
+      <ResultDownloadButton {filters} />
+      <p class="result-count" role="status">{hasMore ? 'Mostrando ' : ''}{sessions.length} partida{sessions.length === 1 ? '' : 's'}</p>
       <div class="session-list">
-        {#each filtered.slice(0, visibleLimit) as s (s.sessionId)}
+        {#each sessions as s (s.sessionId)}
           <button class="session-card" onclick={() => push(`/session/${s.sessionId}`)}>
             <span class="card-name">{s.sessionName}</span>
+            {#if s.groupName}<span class="card-location">{s.groupName}</span>{/if}
             {#if s.sessionLocation}<span class="card-location">{s.sessionLocation}</span>{/if}
             <span class="card-meta">
               {s.players} jugadores · Cierre: {sessionDateKey(s.closedAt) || 'Fecha no registrada'}
@@ -66,7 +83,7 @@
           </button>
         {/each}
       </div>
-      {#if hasMore}<button class="load-more" onclick={() => visibleLimit += 25}>Cargar más</button>{/if}
+      {#if hasMore}<button class="load-more" onclick={() => visible += 25} disabled={loadingMore}>{loadingMore ? 'Cargando…' : 'Cargar más'}</button>{/if}
     {/if}
   </main>
   <MobileNav active="history" />
@@ -134,6 +151,7 @@
   .session-card:hover { border-color: color-mix(in srgb, var(--link) 45%, var(--border)); box-shadow: var(--shadow); transform: translateY(-1px); }
 
   .card-name { font-weight: 750; letter-spacing: -0.012em; }
+  .card-name, .card-location { overflow-wrap: anywhere; }
   .card-location { font-size: 0.9rem; color: var(--text); }
   .card-meta { font-size: 0.875rem; color: var(--text-secondary); }
   .result { margin-top: 0.3rem; font-size: 1.12rem; font-weight: 750; font-variant-numeric: tabular-nums; }

@@ -10,6 +10,7 @@
   } from '../lib/services/earlyExitService.js'
   import { userFacingError } from '../lib/utils/errors.js'
 
+  /** @type {{sessionId: string, players: Player[], earlyExits: ExitRecord[], advancePayments: PaymentRecord[], currentUserId: string, isAdmin: boolean, isSessionAdmin: boolean, disabled?: boolean, pendingInPanel?: boolean}} */
   let {
     sessionId,
     players,
@@ -17,20 +18,29 @@
     advancePayments,
     currentUserId,
     isAdmin,
+    isSessionAdmin,
     disabled = false,
     pendingInPanel = false,
   } = $props()
 
+  /** @type {Record<string, number|string>} */
   let exitAmounts = $state({})
+  /** @type {Record<string,string>} */
   let paymentReceivers = $state({})
+  /** @type {Record<string,number|string>} */
   let correctionAmounts = $state({})
+  /** @type {Record<string,string>} */
   let correctionReceivers = $state({})
+  /** @type {Record<string,string>} */
   let correctionReasons = $state({})
   let busyKey = $state('')
   let error = $state('')
 
+  /** @param {Player} player */
   const keyOf = (player) => player.userId || player.playerId || player.displayName
+  /** @param {Player} player */
   const stateOf = (player) => player.state || 'active'
+  /** @param {Player} player */
   const playerLabel = (player) => `Lugar ${player.seatNumber || '—'} · ${player.displayName}`
   const activePlayers = $derived(players.filter((player) => stateOf(player) === 'active'))
   const currentExits = $derived(earlyExits.filter((exit) => exit.status === 'confirmed'))
@@ -38,40 +48,47 @@
   const auditExits = $derived(earlyExits.filter((exit) => ['rejected', 'superseded'].includes(exit.status)))
   const auditPayments = $derived(advancePayments.filter((payment) => ['cancelled', 'superseded'].includes(payment.status)))
 
+  /** @param {ExitRecord} exit */
   function activePayment(exit) {
     const rootId = exit.rootExitId || exit.id
     return advancePayments.find((payment) =>
       (payment.exitRootId || payment.exitId) === rootId && ['pending', 'confirmed'].includes(payment.status))
   }
 
+  /** @param {ExitRecord} exit */
   function outcomeText(exit) {
     if (exit.result > 0) return `Ganó $${exit.result.toLocaleString()}`
     if (exit.result < 0) return `Perdió $${Math.abs(exit.result).toLocaleString()}`
     return 'Quedó empatado'
   }
 
+  /** @param {string} fromPlayerId */
   function candidates(fromPlayerId) {
     return activePlayers.filter((player) => keyOf(player) !== fromPlayerId)
   }
 
+  /** @param {Player} player */
   function mayRequest(player) {
     const id = keyOf(player)
     return stateOf(player) === 'active'
-      && !(isAdmin && id === currentUserId)
+      && !(isSessionAdmin && id === currentUserId)
       && ((player.userId && id === currentUserId) || (!player.userId && isAdmin))
   }
 
+  /** @param {ExitRecord} exit */
   function mayRecordPayment(exit) {
     const player = players.find((item) => keyOf(item) === exit.playerId)
     return exit.result < 0 && !activePayment(exit)
       && ((player?.userId && exit.playerId === currentUserId) || (!player?.userId && isAdmin))
   }
 
+  /** @param {PaymentRecord} payment */
   function mayResolvePayment(payment) {
     const receiver = players.find((player) => keyOf(player) === payment.toPlayerId)
     return isAdmin || receiver?.userId === currentUserId
   }
 
+  /** @param {string} key @param {() => Promise<unknown>} action */
   async function run(key, action) {
     busyKey = key
     error = ''
@@ -84,6 +101,7 @@
     }
   }
 
+  /** @param {Player} player */
   function submitExit(player) {
     const playerId = keyOf(player)
     const amount = Number(exitAmounts[playerId])
@@ -94,6 +112,7 @@
     })
   }
 
+  /** @param {ExitRecord} exit */
   function submitPayment(exit) {
     const options = candidates(exit.playerId)
     const toPlayerId = paymentReceivers[exit.id] || (options[0] ? keyOf(options[0]) : '')
@@ -101,12 +120,14 @@
     run(`payment-${exit.id}`, () => recordAdvancePayment({ exitId: exit.id, toPlayerId }))
   }
 
+  /** @param {ExitRecord} exit */
   function submitExitCorrection(exit) {
     const amount = Number(correctionAmounts[exit.id])
     if (!Number.isSafeInteger(amount) || amount < 0) return
     run(`correct-exit-${exit.id}`, () => correctEarlyExit({ exitId: exit.id, cashoutAmount: amount, reason: correctionReasons[exit.id] || '' }))
   }
 
+  /** @param {PaymentRecord} payment */
   function submitPaymentCorrection(payment) {
     const options = candidates(payment.fromPlayerId)
     const toPlayerId = correctionReceivers[payment.id] || (options[0] ? keyOf(options[0]) : '')
@@ -118,7 +139,7 @@
 <section class="early-exits">
   <h3>Salidas anticipadas</h3>
   <p class="hint">El jugador anota sus fichas y el admin confirma el resultado.</p>
-  {#if isAdmin}<p class="hint">Para retirarte, primero transferí el rol de admin.</p>{/if}
+  {#if isSessionAdmin}<p class="hint">Para retirarte, primero transferí el rol de admin.</p>{/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
   {#each players.filter(mayRequest) as player}
@@ -211,7 +232,7 @@
             <div class="admin-tools">
               <input type="text" bind:value={correctionReasons[exit.id]} maxlength="240" placeholder="Motivo de corrección (opcional)" aria-label="Motivo de corrección de fichas" disabled={disabled || Boolean(busyKey)} />
               <div class="inline-form compact">
-                <input type="number" inputmode="numeric" min="0" max="100000000" step="1" placeholder={exit.cashoutAmount} bind:value={correctionAmounts[exit.id]} aria-label="Corregir fichas retiradas" disabled={disabled || Boolean(busyKey)} />
+                <input type="number" inputmode="numeric" min="0" max="100000000" step="1" placeholder={String(exit.cashoutAmount)} bind:value={correctionAmounts[exit.id]} aria-label="Corregir fichas retiradas" disabled={disabled || Boolean(busyKey)} />
                 <button onclick={() => submitExitCorrection(exit)} disabled={disabled || Boolean(busyKey) || correctionAmounts[exit.id] === undefined || correctionAmounts[exit.id] === ''}>Corregir fichas</button>
               </div>
               {#if players.find((player) => keyOf(player) === exit.playerId)?.latestExitId === exit.id}

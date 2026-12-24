@@ -65,6 +65,52 @@ async function seed(path, data) {
 }
 
 describe('Firestore rules', () => {
+  it('permite al administrador global consultar mesas ajenas y sus movimientos', async () => {
+    await seedSession()
+    await seed('sessions/session-1/activity/event-1', { type: 'session_created' })
+    await seed('buyins/buyin-1', buyin())
+    const globalDb = testEnv.authenticatedContext('outsider', { globalAdmin: true }).firestore()
+    const regularDb = testEnv.authenticatedContext('outsider', { email: 'facundo.pazabella@99gmail.com' }).firestore()
+    const sessions = (db) => query(collection(db, 'sessions'), where('status', '==', 'active'), orderBy('createdAt', 'desc'))
+    await assertSucceeds(getDocs(sessions(globalDb)))
+    await assertSucceeds(getDocs(query(collection(globalDb, 'buyins'), where('sessionId', '==', 'session-1'))))
+    await assertSucceeds(getDocs(collection(globalDb, 'sessions/session-1/activity')))
+    await assertFails(getDocs(sessions(regularDb)))
+    await assertFails(updateDoc(doc(globalDb, 'sessions/session-1'), { status: 'closed' }))
+  })
+
+  it('reserva el panel y los cambios de estado de las propuestas al administrador global', async () => {
+    const proposal = { title: 'Idea', description: 'Detalle', authorId: 'player', status: 'pending', createdAt: now }
+    await seed('suggestions/suggestion-1', proposal)
+    const globalDb = testEnv.authenticatedContext('outsider', { globalAdmin: true }).firestore()
+    const playerDb = testEnv.authenticatedContext('player').firestore()
+    const sessionAdminDb = testEnv.authenticatedContext('admin').firestore()
+    const anonymousDb = testEnv.unauthenticatedContext().firestore()
+    const globalSuggestion = doc(globalDb, 'suggestions/suggestion-1')
+    await assertSucceeds(getDocs(collection(globalDb, 'suggestions')))
+    await assertFails(getDocs(collection(anonymousDb, 'suggestions')))
+    await assertSucceeds(getDoc(doc(playerDb, 'suggestions/suggestion-1')))
+    await assertSucceeds(getDocs(query(collection(playerDb, 'suggestions'), where('authorId', '==', 'player'), orderBy('createdAt', 'desc'))))
+    await assertFails(getDocs(collection(playerDb, 'suggestions')))
+    await assertFails(getDoc(doc(sessionAdminDb, 'suggestions/suggestion-1')))
+    await assertFails(getDocs(collection(sessionAdminDb, 'suggestions')))
+    await assertFails(setDoc(doc(playerDb, 'suggestions/suggestion-2'), proposal))
+    await assertFails(updateDoc(doc(playerDb, 'suggestions/suggestion-1'), { status: 'implemented' }))
+    await assertFails(updateDoc(globalSuggestion, { status: 'invalid' }))
+    await assertFails(updateDoc(globalSuggestion, { authorId: 'outsider' }))
+    await assertSucceeds(updateDoc(globalSuggestion, { status: 'planned' }))
+  })
+  it('permite al dueño listar sus mesas privadas y reserva los enlaces a Functions', async () => {
+    await seed('groups/group-1', { ownerId: 'admin', name: 'Martes', createdAt: now })
+    await seed('sessionInvites/invite-1', { sessionId: 'session-1', guestId: null, expiresAt: now })
+    const owner = testEnv.authenticatedContext('admin').firestore()
+    const other = testEnv.authenticatedContext('player').firestore()
+    await assertSucceeds(getDocs(query(collection(owner, 'groups'), where('ownerId', '==', 'admin'))))
+    await assertFails(getDoc(doc(other, 'groups/group-1')))
+    await assertFails(setDoc(doc(other, 'groups/group-2'), { ownerId: 'player', name: 'Otra' }))
+    await assertFails(getDoc(doc(owner, 'sessionInvites/invite-1')))
+    await assertFails(setDoc(doc(owner, 'sessionInvites/invite-2'), { sessionId: 'session-1' }))
+  })
   it('impide todo acceso privado sin autenticaci\u00f3n', async () => {
     await seedSession()
     const anonymousDb = testEnv.unauthenticatedContext().firestore()
