@@ -1,6 +1,8 @@
 <script>
-  import { createAdminBuyin, createPlayerBuyin, getPendingBuyin, retryPendingBuyin } from '../lib/services/buyinService.js'
+  import { createAdminBuyin, createPlayerBuyin, discardPendingBuyin, getPendingBuyin, retryPendingBuyin } from '../lib/services/buyinService.js'
   import { userFacingError } from '../lib/utils/errors.js'
+  import { formatMoney } from '../lib/utils/format.js'
+  import DiscardAttempt from './DiscardAttempt.svelte'
   import { getQuickBuyinAmounts } from '../lib/utils/quickBuyins.js'
 
   let {
@@ -52,8 +54,9 @@
     return `Lugar ${player.seatNumber || '—'} · ${player.displayName}`
   }
 
-  /** @param {number} captureAmount @param {() => Promise<unknown>} submit */
-  async function save(captureAmount, submit) {
+  /** @param {number} captureAmount @param {string} playerId @param {() => Promise<unknown>} submit */
+  async function save(captureAmount, playerId, submit) {
+    const player = players.find((item) => playerKey(item) === playerId)
     busy = true
     error = ''
     success = ''
@@ -62,7 +65,7 @@
       selectedPlayer = ''
       amount = ''
       quickSelection = false
-      success = `Compra de $${captureAmount.toLocaleString('es-AR')} agregada.`
+      success = `Compra de ${formatMoney(captureAmount)} agregada${isAdmin && player ? ` a ${player.displayName}` : ''}.`
       onAdded?.(success)
     } catch (cause) {
       error = userFacingError(cause, 'No se pudo cargar la compra')
@@ -79,14 +82,20 @@
     if (isAdmin && (!selectedPlayer || selectedHasPending)) return
     if (!isAdmin && (!currentPlayer || hasPending)) return
     const value = Number(amount)
-    save(value, () => isAdmin
+    save(value, selectedPlayer, () => isAdmin
       ? createAdminBuyin({ sessionId, playerId: selectedPlayer, amount: value })
       : createPlayerBuyin({ sessionId, amount: value }))
   }
 
   function retry() {
     if (!recovery || disabled || busy) return
-    save(recovery.amount, () => retryPendingBuyin(sessionId))
+    save(recovery.amount, recovery.playerId ?? '', () => retryPendingBuyin(sessionId))
+  }
+
+  function discard() {
+    discardPendingBuyin(sessionId)
+    recovery = null
+    error = ''
   }
 </script>
 
@@ -105,8 +114,10 @@
       Quedó una compra sin verificar{recoveryPlayer ? ` de ${recoveryPlayer.displayName}` : ''}. Reintentá para confirmar si se guardó.
     </p>
     <button type="button" onclick={retry} disabled={disabled || busy}>
-      {busy ? 'Verificando…' : `Reintentar compra de $${recovery.amount.toLocaleString('es-AR')}`}
+      {busy ? 'Verificando…' : `Reintentar compra de ${formatMoney(recovery.amount)}`}
     </button>
+    <DiscardAttempt disabled={busy} onDiscard={discard}
+      warning="Revisá antes si la compra ya figura en la partida. Descartar solo borra el intento de este dispositivo y no anula una compra registrada." />
   {:else}
     {#if isAdmin}
       <div class="field">
@@ -123,11 +134,11 @@
     {/if}
     <fieldset class="quick-buyins" disabled={disabled || busy || (!isAdmin && hasPending)}>
       <legend>Montos rápidos</legend>
-      <p class="quick-hint">Hasta el promedio de entrada: ${averageEntry.toLocaleString('es-AR', { maximumFractionDigits: 2 })}. El monto manual es libre.</p>
+      <p class="quick-hint">Llegan hasta la entrada promedio ({formatMoney(averageEntry)}). También podés escribir otro monto.</p>
       <div class="quick-options">
         {#each quickAmounts.slice(0, visibleQuickCount) as preset}
           <button type="button" class="quick-amount" class:selected={quickSelection && Number(amount) === preset} aria-pressed={quickSelection && Number(amount) === preset} onclick={() => { amount = preset; quickSelection = true; success = '' }}>
-            ${preset.toLocaleString('es-AR')}
+            {formatMoney(preset)}
           </button>
         {/each}
         {#if quickAmounts.length > visibleQuickCount}

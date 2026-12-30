@@ -1,7 +1,7 @@
 import { auth, db, functions } from '../firebase.js'
 import { collection, query, where, orderBy, onSnapshot } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
-import { pendingRequest, sendRecoverableRequest } from '../utils/recoverableRequest.js'
+import { discardRequest, pendingRequest, sendRecoverableRequest } from '../utils/recoverableRequest.js'
 
 const col = collection(db, 'buyins')
 
@@ -16,6 +16,11 @@ function callCreateBuyin(data) {
 /** @param {string} sessionId */
 export function getPendingBuyin(sessionId) {
   return pendingRequest(requestKey(sessionId))
+}
+
+/** @param {string} sessionId */
+export function discardPendingBuyin(sessionId) {
+  discardRequest(requestKey(sessionId))
 }
 
 /** @param {string} sessionId */

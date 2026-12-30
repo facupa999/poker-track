@@ -1,7 +1,7 @@
 <script>
   import { tick } from 'svelte'
   import { push } from 'svelte-spa-router'
-  import { addPlayersToSession, pendingPlayers, listenSession, setSessionStage, transferSessionAdmin } from '../lib/services/sessionService.js'
+  import { addPlayersToSession, cancelSession, discardPendingPlayers, pendingPlayers, listenSession, removePlayer, setSessionStage, transferSessionAdmin } from '../lib/services/sessionService.js'
   import { listenBuyins } from '../lib/services/buyinService.js'
   import { listenCashouts } from '../lib/services/cashoutService.js'
   import { calculateTransfers, finalizeSession, listenSettlements } from '../lib/services/settlementService.js'
@@ -15,6 +15,7 @@
   import SessionResults from '../components/SessionResults.svelte'
   import PlayerSelector from '../components/PlayerSelector.svelte'
   import InvitePanel from '../components/InvitePanel.svelte'
+  import DiscardAttempt from '../components/DiscardAttempt.svelte'
   import Modal from '../components/Modal.svelte'
   import EarlyExitPanel from '../components/EarlyExitPanel.svelte'
   import PendingActions from '../components/PendingActions.svelte'
@@ -24,8 +25,10 @@
   import { emptySessionReadiness, isSessionReady } from '../lib/utils/sessionReadiness.js'
   import { userFacingError } from '../lib/utils/errors.js'
   import { calculateAverageEntry } from '../lib/utils/playerTotals.js'
+  import { formatDateTime, formatDay, formatMoney } from '../lib/utils/format.js'
+  import { withPendingGuest } from '../lib/utils/playerOptions.js'
   import { settlementValidationError } from '../../functions/settlement.js'
-  import { playerKey } from '../../functions/sessionPlayers.js'
+  import { hasOnlyInitialEntry, playerKey } from '../../functions/sessionPlayers.js'
   import { MAX_CASHOUT_AMOUNT } from '../lib/utils/cashoutAdjustment.js'
   import { readDraft, writeDraft } from '../lib/utils/localDraft.js'
 
@@ -60,6 +63,7 @@
   let recoveringPlayers = $state(false)
   /** @type {Player[]} */
   let latePlayers = $state([])
+  let lateGuestName = $state('')
   let addingPlayers = $state(false)
   let addPlayersError = $state('')
   let showTransferAdmin = $state(false)
@@ -67,7 +71,15 @@
   let transferringAdmin = $state(false)
   let transferAdminError = $state('')
   let confirmingTransfer = $state(false)
-  let showEarlyExits = $state(false)
+  let showRemovePlayer = $state(false)
+  let playerToRemove = $state('')
+  let removingPlayer = $state(false)
+  let removePlayerError = $state('')
+  let showCancelSession = $state(false)
+  let cancellingSession = $state(false)
+  let cancelSessionError = $state('')
+  /** @type {boolean | null} */
+  let earlyExitsToggled = $state(null)
   let showAdminTools = $state(false)
   let selectedBuyinPlayer = $state('')
   let showMobileBuyin = $state(false)
@@ -76,14 +88,15 @@
 
   let loading = $derived(!isSessionReady(readiness))
   let canMutate = $derived(online && !loadError && isSessionReady(serverReadiness))
-  let syncLabel = $derived(lastSyncedAt ? new Date(lastSyncedAt).toLocaleString('es-AR', {
-    dateStyle: 'short', timeStyle: 'short',
-  }) : '')
+  let syncLabel = $derived(lastSyncedAt ? formatDateTime(new Date(lastSyncedAt)) : '')
   let phase = $derived(session?.status === 'closed' ? 'settlement' : (session?.stage || 'active'))
   let currentUserId = $derived(auth.currentUser?.uid ?? '')
   let sessionAdminId = $derived(session?.adminId || session?.createdBy)
   let isSessionAdmin = $derived(Boolean(sessionAdminId && sessionAdminId === auth.currentUser?.uid))
   let isAdmin = $derived(Boolean(session && ($isGlobalAdmin || isSessionAdmin)))
+  // Folded on phones, unless the player has to confirm a payment that blocks the closing.
+  let showEarlyExits = $derived(earlyExitsToggled ?? (!isAdmin && advancePayments.some((payment) =>
+    payment.status === 'pending' && payment.toPlayerId === currentUserId)))
   let isParticipant = $derived(session && auth.currentUser &&
     session.players.some((player) => player.userId === currentUserId))
   let currentPlayer = $derived(session?.players.find((player) =>
@@ -94,12 +107,17 @@
     .map((buyin) => buyin.playerId))
   let adminCandidates = $derived(activePlayers.filter((player) =>
     player.userId && player.userId !== (session?.adminId || session?.createdBy)))
+  let removablePlayers = $derived((session?.players.length ?? 0) > 2 ? activePlayers.filter((player) =>
+    playerKey(player) !== sessionAdminId && hasOnlyInitialEntry(playerKey(player), buyins, earlyExits, advancePayments)) : [])
+  let hasSettledMovements = $derived([...earlyExits, ...advancePayments]
+    .some(({ status }) => ['pending', 'confirmed'].includes(status)))
   let confirmedTotal = $derived(buyins
     .filter((buyin) => buyin.status === 'confirmed')
     .reduce((sum, buyin) => sum + buyin.amount, 0))
   let earlyCashoutTotal = $derived(earlyExits
     .filter((exit) => exit.status === 'confirmed')
     .reduce((sum, exit) => sum + exit.cashoutAmount, 0))
+  let hasLatePlayers = $derived(latePlayers.length > 0 || Boolean(lateGuestName.trim()))
   let averageEntry = $derived(calculateAverageEntry((session?.players || []).map((player) =>
     buyins.filter((buyin) => buyin.status === 'confirmed'
       && buyin.playerId === (player.userId || player.playerId || player.displayName))
@@ -172,6 +190,21 @@
     if (phase !== 'active') showMobileBuyin = false
   })
 
+  // Each stage starts with its own content, so the page goes back to the top.
+  let shownStage = ''
+  $effect(() => {
+    if (!session || loading) return
+    const stage = `${session.id}:${session.status}:${phase}`
+    if (shownStage && shownStage !== stage) window.scrollTo({ top: 0 })
+    shownStage = stage
+  })
+
+  $effect(() => {
+    if (!buyinFeedback) return
+    const timer = setTimeout(() => buyinFeedback = '', 6000)
+    return () => clearTimeout(timer)
+  })
+
   function clearCashoutDraft() {
     const key = `pokertrack:cashout:${auth.currentUser?.uid}:${params.id}`
     writeDraft(key, null)
@@ -184,6 +217,8 @@
     $isGlobalAdmin
     const sessionId = params.id
     showAddPlayers = false
+    showRemovePlayer = false
+    showCancelSession = false
     recoveringPlayers = Boolean(pendingPlayers(sessionId))
     session = null
     buyins = []
@@ -214,9 +249,8 @@
     const fail = (source) => (cause) => {
       readiness = { ...readiness, [source]: false }
       serverReadiness = { ...serverReadiness, [source]: false }
-      loadError = cause?.code === 'permission-denied'
-        ? 'La partida no existe o no tenés permiso para verla.'
-        : 'No se pudieron cargar todos los datos de la partida.'
+      if (cause?.code !== 'permission-denied') loadError = 'No se pudieron cargar todos los datos de la partida.'
+      else loadError = isParticipant ? 'Ya no participás de esta partida.' : 'La partida no existe o no tenés permiso para verla.'
     }
     /** @type {(() => void)[]} */
     const childUnsubscribers = []
@@ -328,14 +362,23 @@
     const pending = pendingPlayers(params.id)
     recoveringPlayers = Boolean(pending)
     latePlayers = pending || []
+    lateGuestName = ''
     addPlayersError = ''
     showAddPlayers = true
   }
 
+  function discardPlayers() {
+    discardPendingPlayers(params.id)
+    recoveringPlayers = false
+    addPlayersError = ''
+  }
+
   async function handleAddPlayers() {
-    if (addingPlayers || latePlayers.length === 0 || !session || !canMutate) return
+    if (addingPlayers || !hasLatePlayers || !session || !canMutate) return
     addingPlayers = true
     addPlayersError = ''
+    latePlayers = withPendingGuest(latePlayers, lateGuestName)
+    lateGuestName = ''
     try {
       const players = recoveringPlayers ? pendingPlayers(session.id) : $state.snapshot(latePlayers)
       if (players) await addPlayersToSession({ sessionId: session.id, players })
@@ -346,6 +389,34 @@
     } finally {
       recoveringPlayers = Boolean(pendingPlayers(params.id))
       addingPlayers = false
+    }
+  }
+
+  async function handleRemovePlayer() {
+    if (removingPlayer || !playerToRemove || !session || !canMutate) return
+    removingPlayer = true
+    removePlayerError = ''
+    try {
+      await removePlayer({ sessionId: session.id, playerId: playerToRemove })
+      showRemovePlayer = false
+    } catch (error) {
+      removePlayerError = userFacingError(error, 'No se pudo quitar al jugador')
+    } finally {
+      removingPlayer = false
+    }
+  }
+
+  async function handleCancelSession() {
+    if (cancellingSession || !session || !canMutate) return
+    cancellingSession = true
+    cancelSessionError = ''
+    try {
+      await cancelSession(session.id)
+      showCancelSession = false
+    } catch (error) {
+      cancelSessionError = userFacingError(error, 'No se pudo anular la partida')
+    } finally {
+      cancellingSession = false
     }
   }
 
@@ -365,11 +436,6 @@
     }
   }
 
-  /** @param {string} id */
-  function scrollToSection(id) {
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  }
-
   /** @param {Player} player */
   async function startBuyin(player) {
     selectedBuyinPlayer = player.userId || player.playerId || player.displayName
@@ -378,7 +444,7 @@
       return
     }
     await tick()
-    scrollToSection('buyin-section')
+    document.getElementById('buyin-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     const target = document.querySelector('#buyin-section .quick-amount, #buyin-amount')
     if (target instanceof HTMLElement) target.focus({ preventScroll: true })
   }
@@ -403,7 +469,9 @@
     </div>
     {#if isAdmin}<span class="admin-badge">{$isGlobalAdmin ? 'Admin global' : 'Admin'}</span>{/if}
     {#if phase !== 'active'}<span class="phase-badge">{session?.status === 'closed' ? 'Cerrada' : 'Cierre en curso'}</span>{/if}
-    <button class="export-btn" aria-label="Descargar datos de la partida en CSV" onclick={handleExport} disabled={loading || settlementSyncing}>CSV</button>
+    {#if session?.status !== 'cancelled'}
+      <button class="export-btn" aria-label="Descargar datos de la partida en CSV" onclick={handleExport} disabled={loading || settlementSyncing}>CSV</button>
+    {/if}
   </header>
 
   <main>
@@ -427,14 +495,23 @@
       <p class="status">Partida no encontrada</p>
     {:else if !isParticipant && !isAdmin}
       <p class="status">No participás de esta partida</p>
+    {:else if session.status === 'cancelled'}
+      <div class="cancelled-session">
+        <h2>Esta partida fue anulada</h2>
+        <p>No cuenta para el historial ni para las estadísticas.</p>
+        <button class="confirm-add" onclick={() => push('/')}>Volver al inicio</button>
+      </div>
     {:else}
       {@const currentSession = session}
       {#if isAdmin && session.status === 'active' && phase === 'active'}
         <PendingActions {buyins} {earlyExits} {advancePayments} players={session.players} disabled={!canMutate || stageChanging} />
       {/if}
       {#if phase === 'settlement'}
-        <ClosingProgress step={3} complete={session.status === 'closed'} />
-        {#if session.status === 'active'}<p class="closing-hint">Los montos están revisados. Comprobá las transferencias y cerrá la partida para habilitar el registro de pagos.</p>{/if}
+        {#if session.status === 'closed'}
+          <p class="closed-note">Partida cerrada{session.closedAt ? ` el ${formatDay(session.closedAt)}` : ''}</p>
+        {:else}
+          <ClosingProgress step={3} />
+        {/if}
         {#snippet cashAction()}
           {#key currentSession.id}
             <CashSettlementForm
@@ -499,7 +576,7 @@
             onDone={clearCashoutDraft}
           />
         </div>
-        <button class="secondary" onclick={() => showReopenConfirm = true} disabled={!canMutate || stageChanging}>Cancelar cierre</button>
+        <button class="secondary cancel-closing" onclick={() => showReopenConfirm = true} disabled={!canMutate || stageChanging}>Cancelar cierre</button>
       {/if}
       {#snippet playerTable()}
         <PlayerTable
@@ -512,35 +589,37 @@
         onBuyin={phase === 'active' && currentSession.status === 'active' ? startBuyin : undefined}
         />
       {/snippet}
-      {#if phase === 'settlement'}
+      {#if phase === 'settlement' || (phase === 'cashout' && isAdmin)}
         <details class="purchase-details"><summary>Detalle de compras</summary>{@render playerTable()}</details>
       {:else}
         {@render playerTable()}
       {/if}
 
-      <section class="collapsible-section">
-        <button
-          class="section-toggle"
-          aria-expanded={showEarlyExits}
-          onclick={() => showEarlyExits = !showEarlyExits}
-        >
-          <span>Salidas anticipadas</span>
-          <span class="section-count">{earlyExits.length}</span>
-        </button>
-        <div class="collapsible-content" class:collapsed={!showEarlyExits}>
-          <EarlyExitPanel
-            {isSessionAdmin}
-            sessionId={session.id}
-            players={session.players}
-            {earlyExits}
-            {advancePayments}
-            {currentUserId}
-            {isAdmin}
-            pendingInPanel={isAdmin && phase === 'active'}
-            disabled={!canMutate || phase !== 'active' || session.status !== 'active'}
-          />
-        </div>
-      </section>
+      {#if phase === 'active' || earlyExits.length > 0 || advancePayments.length > 0}
+        <section class="collapsible-section">
+          <button
+            class="section-toggle"
+            aria-expanded={showEarlyExits}
+            onclick={() => earlyExitsToggled = !showEarlyExits}
+          >
+            <span>Salidas anticipadas</span>
+            <span class="section-count">{earlyExits.length}</span>
+          </button>
+          <div class="collapsible-content" class:collapsed={!showEarlyExits}>
+            <EarlyExitPanel
+              {isSessionAdmin}
+              sessionId={session.id}
+              players={session.players}
+              {earlyExits}
+              {advancePayments}
+              {currentUserId}
+              {isAdmin}
+              inPlay={phase === 'active' && session.status === 'active'}
+              disabled={!canMutate}
+            />
+          </div>
+        </section>
+      {/if}
 
       {#if isAdmin && phase === 'active'}
         <section class="collapsible-section admin-section">
@@ -572,6 +651,23 @@
               {#key session.id}
                 <InvitePanel sessionId={session.id} players={session.players} canInvite disabled={!canMutate || stageChanging} />
               {/key}
+              <button
+                class="danger-tool"
+                disabled={!canMutate}
+                onclick={() => {
+                  playerToRemove = ''
+                  removePlayerError = ''
+                  showRemovePlayer = true
+                }}
+              >Quitar jugador</button>
+              <button
+                class="danger-tool"
+                disabled={!canMutate}
+                onclick={() => {
+                  cancelSessionError = ''
+                  showCancelSession = true
+                }}
+              >Anular partida</button>
             </div>
           </div>
         </section>
@@ -623,15 +719,14 @@
     {/if}
   </main>
 
-  {#if !loading && session && (
+  {#if !loading && session && session.status !== 'cancelled' && (
     (phase === 'active' && (currentPlayer || isAdmin)) ||
-    (phase === 'cashout' && isAdmin) ||
     (phase === 'settlement' && isAdmin)
   )}
     <div class="mobile-action-bar" role="group" aria-label="Acciones principales">
       {#if phase === 'active'}
         {#if currentPlayer || (isAdmin && activePlayers.length > 0)}
-          <button class="mobile-primary" aria-haspopup="dialog" onclick={() => { buyinFeedback = ''; showMobileBuyin = true }}
+          <button class="mobile-primary" aria-haspopup="dialog" onclick={() => { selectedBuyinPlayer = ''; buyinFeedback = ''; showMobileBuyin = true }}
             disabled={!canMutate}>Nueva compra</button>
         {/if}
         {#if isAdmin}
@@ -641,12 +736,6 @@
           </button>
           {@render closeBlocker('mobile-close-blocker')}
         {/if}
-      {:else if phase === 'cashout' && isAdmin}
-        <button class="mobile-secondary" onclick={() => showReopenConfirm = true} disabled={!canMutate || stageChanging}>Cancelar cierre</button>
-        <button class="mobile-primary" onclick={() => {
-          scrollToSection('cashout-section')
-          document.getElementById('cashout-section')?.focus({ preventScroll: true })
-        }}>Ver fichas finales</button>
       {:else if phase === 'settlement' && isAdmin}
         <button class="mobile-secondary" onclick={() => showReopenConfirm = true} disabled={!canMutate || settlementSyncing || finalizing || stageChanging}>Corregir compras</button>
         {#if session.status === 'active'}
@@ -662,23 +751,77 @@
 {#if showAddPlayers}
   <Modal title="Agregar durante la partida" onClose={() => showAddPlayers = false} closeDisabled={addingPlayers}>
     <p class="modal-copy">El lugar se sortea al agregarlo. A quienes llegan tarde no se les carga la entrada base.</p>
-    {#if recoveringPlayers}<p role="status">El último intento quedó sin confirmar. Reintentá para verificar el alta sin duplicar jugadores.</p>{/if}
+    {#if recoveringPlayers}
+      <p role="status">El último intento quedó sin confirmar. Reintentá para verificar el alta sin duplicar jugadores.</p>
+      <DiscardAttempt disabled={addingPlayers} onDiscard={discardPlayers}
+        warning="Revisá antes si los jugadores ya figuran en la mesa. Descartar solo borra el intento de este dispositivo y no quita a nadie de la partida." />
+    {/if}
     <fieldset class="player-selection" disabled={addingPlayers || recoveringPlayers}>
-      <PlayerSelector bind:selectedPlayers={latePlayers} excludedPlayers={session?.players || []} />
+      <PlayerSelector bind:selectedPlayers={latePlayers} bind:guestName={lateGuestName} excludedPlayers={session?.players || []} />
     </fieldset>
     {#if addPlayersError}<p class="error-inline" role="alert">{addPlayersError}</p>{/if}
     <div class="modal-actions">
       <button class="secondary" onclick={() => showAddPlayers = false} disabled={addingPlayers}>Cancelar</button>
-      <button class="confirm-add" onclick={handleAddPlayers} disabled={latePlayers.length === 0 || addingPlayers || !canMutate}>
+      <button class="confirm-add" onclick={handleAddPlayers} disabled={!hasLatePlayers || addingPlayers || !canMutate}>
         {addingPlayers ? 'Agregando...' : recoveringPlayers ? 'Reintentar alta' : 'Agregar'}
       </button>
     </div>
   </Modal>
 {/if}
 
+{#if showRemovePlayer}
+  {@const candidate = removablePlayers.find((player) => playerKey(player) === playerToRemove)}
+  <Modal title="Quitar jugador" onClose={() => showRemovePlayer = false} closeDisabled={removingPlayer}>
+    {#if removablePlayers.length > 0}
+      <p class="modal-copy">Para quien no vino o se agregó por error. Se anula su entrada inicial y la partida no cuenta en sus estadísticas.</p>
+      <label for="remove-player">Jugador a quitar</label>
+      <select id="remove-player" bind:value={playerToRemove} disabled={removingPlayer}>
+        <option value="">Elegí un jugador</option>
+        {#each removablePlayers as player}
+          <option value={playerKey(player)}>{playerLabel(player)}</option>
+        {/each}
+      </select>
+      <p class="modal-copy">Quien ya recompró se retira desde Salidas anticipadas.</p>
+    {:else if (session?.players.length ?? 0) <= 2}
+      <p class="modal-copy">La partida necesita al menos dos jugadores. Si no se jugó, podés anularla.</p>
+    {:else}
+      <p class="modal-copy">Todos ya tienen movimientos en la partida. Para que alguien se retire, usá Salidas anticipadas.</p>
+    {/if}
+    {#if removePlayerError}<p class="error-inline" role="alert">{removePlayerError}</p>{/if}
+    <div class="modal-actions">
+      <button class="secondary" onclick={() => showRemovePlayer = false} disabled={removingPlayer}>Volver</button>
+      {#if removablePlayers.length > 0}
+        <button class="close-btn" onclick={handleRemovePlayer} disabled={!candidate || removingPlayer || !canMutate}>
+          {removingPlayer ? 'Quitando...' : candidate ? `Quitar a ${candidate.displayName}` : 'Quitar'}
+        </button>
+      {/if}
+    </div>
+  </Modal>
+{/if}
+
+{#if showCancelSession}
+  <Modal title="Anular partida" onClose={() => showCancelSession = false} closeDisabled={cancellingSession}>
+    {#if hasSettledMovements}
+      <p class="modal-copy">Esta partida ya tiene salidas o pagos registrados. Cerrala normalmente para no perder esas cuentas.</p>
+    {:else}
+      <p class="modal-copy">Usalo si la creaste por error o no se jugó. Se descartan las compras por {formatMoney(confirmedTotal)} y deja de aparecer para los {session?.players.length} jugadores. No cuenta para el historial ni para las estadísticas.</p>
+      <p class="modal-copy"><strong>No se puede deshacer.</strong></p>
+    {/if}
+    {#if cancelSessionError}<p class="error-inline" role="alert">{cancelSessionError}</p>{/if}
+    <div class="modal-actions">
+      <button class="secondary" onclick={() => showCancelSession = false} disabled={cancellingSession}>Volver</button>
+      {#if !hasSettledMovements}
+        <button class="close-btn" onclick={handleCancelSession} disabled={cancellingSession || !canMutate}>
+          {cancellingSession ? 'Anulando...' : 'Anular partida'}
+        </button>
+      {/if}
+    </div>
+  </Modal>
+{/if}
+
 {#if showFinalizeConfirm}
   <Modal title="Confirmar cierre definitivo" onClose={() => showFinalizeConfirm = false} closeDisabled={finalizing}>
-    <p class="modal-copy">El pozo de ${confirmedTotal.toLocaleString('es-AR')} queda liquidado con {transfersWithStatus.length} {transfersWithStatus.length === 1 ? 'transferencia' : 'transferencias'}. Al cerrar, cada jugador puede ver y registrar sus pagos.</p>
+    <p class="modal-copy">El pozo de {formatMoney(confirmedTotal)} queda liquidado con {transfersWithStatus.length} {transfersWithStatus.length === 1 ? 'transferencia' : 'transferencias'}. Al cerrar, cada jugador puede ver y registrar sus pagos.</p>
     <div class="modal-actions">
       <button class="secondary" onclick={() => showFinalizeConfirm = false} disabled={finalizing}>Volver</button>
       <button class="close-btn" onclick={confirmFinalize} disabled={finalizing || stageChanging || !canFinalize()}>Confirmar cierre</button>
@@ -694,8 +837,8 @@
       {@const paid = transfersWithStatus.filter((transfer) => transfer.status === 'paid')}
       {@const pending = transfersWithStatus.filter((transfer) => transfer.status === 'pending')}
       <dl class="reopen-impact">
-        <div><dt>Pagos registrados que se conservan</dt><dd>{paid.length} · ${paid.reduce((sum, transfer) => sum + transfer.amount, 0).toLocaleString('es-AR')}</dd></div>
-        <div><dt>Pagos pendientes que se recalculan</dt><dd>{pending.length} · ${pending.reduce((sum, transfer) => sum + transfer.amount, 0).toLocaleString('es-AR')}</dd></div>
+        <div><dt>Pagos registrados que se conservan</dt><dd>{paid.length} · {formatMoney(paid.reduce((sum, transfer) => sum + transfer.amount, 0))}</dd></div>
+        <div><dt>Pagos pendientes que se recalculan</dt><dd>{pending.length} · {formatMoney(pending.reduce((sum, transfer) => sum + transfer.amount, 0))}</dd></div>
       </dl>
       {#if pending.length}
         <p class="modal-copy">Tienen saldos pendientes {Array.from(new Map(pending.flatMap((transfer) => [
@@ -749,7 +892,7 @@
   .title-group span { font-size: 0.78rem; color: rgba(255,255,255,0.72); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .admin-badge, .phase-badge { font-size: 0.68rem; font-weight: 750; padding: 0.22rem 0.5rem; border-radius: 999px; }
   .admin-badge { background: var(--accent); }
-  .phase-badge { background: var(--success); }
+  .phase-badge { background: rgba(255,255,255,0.16); }
   .export-btn { font-size: 0.75rem; font-weight: 600; }
   .export-btn:disabled { opacity: 0.5; }
   main { flex: 1; width: min(100%, 860px); margin: 0 auto; padding: clamp(1rem, 3vw, 2rem); padding-bottom: calc(2rem + var(--safe-b)); display: flex; flex-direction: column; gap: 0.9rem; }
@@ -757,11 +900,14 @@
   .error { text-align: center; color: var(--danger); margin-top: 2rem; background: var(--danger-bg); padding: 1rem; border-radius: var(--radius); }
   .error button { margin-top: 0.65rem; border: 1px solid currentColor; background: transparent; color: inherit; padding: 0.45rem 0.8rem; border-radius: var(--radius-sm); }
   .offline { margin: 0; padding: 0.6rem; border-radius: var(--radius-sm); color: var(--warning-text); background: var(--warning-bg); text-align: center; font-size: 0.85rem; }
-  .buyin-feedback { margin: 0; padding: 0.6rem; color: var(--success); background: var(--success-bg); border-radius: var(--radius-sm); }
+  .buyin-feedback { position: sticky; top: 0.5rem; z-index: 5; margin: 0; padding: 0.6rem; color: var(--success); background: linear-gradient(var(--success-bg), var(--success-bg)) var(--surface); border: 1px solid currentColor; border-radius: var(--radius-sm); box-shadow: var(--shadow-sm); }
+  .closed-note { color: var(--text-secondary); font-size: 0.85rem; }
+  .cancelled-session { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; margin-top: 2rem; padding: 2rem 1rem; text-align: center; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+  .cancelled-session h2 { font-size: 1.2rem; }
+  .cancelled-session p { color: var(--text-secondary); }
   .actions { display: flex; flex-direction: column; gap: 0.5rem; }
   .close-blocker { margin: 0; color: var(--warning-text); text-align: center; font-size: 0.82rem; }
   .warning { font-size: 0.85rem; color: var(--warning-text); text-align: center; background: var(--warning-bg); padding: 0.5rem; border-radius: var(--radius-sm); }
-  .closing-hint { margin: 0; padding: 0.75rem; color: var(--text-secondary); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 0.85rem; }
   #cashout-section { display: flex; flex-direction: column; gap: 0.9rem; scroll-margin-block-start: 0.8rem; }
   .close-btn { min-height: 48px; padding: 0.75rem; background: var(--accent); color: white; border: none; border-radius: var(--radius-sm); font-size: 1rem; font-weight: 700; box-shadow: 0 7px 18px color-mix(in srgb, var(--accent) 22%, transparent); }
   .close-btn:hover { background: var(--accent-hover); }
@@ -770,9 +916,11 @@
   .add-player-btn { min-height: 46px; padding: 0.65rem; background: var(--surface); color: var(--link); border: 1px solid color-mix(in srgb, var(--link) 55%, var(--border)); border-radius: var(--radius-sm); font-size: 0.95rem; font-weight: 700; }
   .add-player-btn:hover { background: var(--success-bg); }
   .session-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
-  .admin-transfer-btn { min-height: 46px; padding: 0.65rem; background: var(--surface); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border)); border-radius: var(--radius-sm); font-size: 0.95rem; font-weight: 700; }
-  .admin-transfer-btn:hover { background: var(--danger-bg); }
-  .close-btn:disabled, .secondary:disabled, .add-player-btn:disabled, .admin-transfer-btn:disabled { opacity: 0.5; }
+  .admin-transfer-btn { min-height: 46px; padding: 0.65rem; background: var(--surface-alt); color: var(--link); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 0.95rem; font-weight: 700; }
+  .admin-transfer-btn:hover { background: var(--chip-bg); }
+  .danger-tool { min-height: 46px; padding: 0.65rem; background: var(--surface); color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 55%, var(--border)); border-radius: var(--radius-sm); font-size: 0.95rem; font-weight: 700; }
+  .danger-tool:hover { background: var(--danger-bg); }
+  .close-btn:disabled, .secondary:disabled, .add-player-btn:disabled, .admin-transfer-btn:disabled, .danger-tool:disabled { opacity: 0.5; }
   .modal-copy { margin: 0; color: var(--text-secondary); font-size: 0.9rem; }
   .modal-actions { display: flex; gap: 0.75rem; flex-wrap: wrap; justify-content: flex-end; }
   .confirm-add { min-height: 44px; padding: 0.6rem 1.2rem; background: var(--primary); color: white; border: none; border-radius: var(--radius-sm); font-size: 0.95rem; font-weight: 600; }
@@ -781,7 +929,8 @@
   select { width: 100%; padding: 0.6rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
   .section-toggle { display: none; }
   .player-selection { border: 0; padding: 0; min-width: 0; }
-  .purchase-details > summary { cursor: pointer; min-height: 44px; padding-block: 0.75rem; font-weight: 650; }
+  .purchase-details > summary { cursor: pointer; min-height: 48px; padding: 0.75rem 1rem; font-weight: 700; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+  .purchase-details[open] > summary { margin-bottom: 0.6rem; }
   .mobile-action-bar { display: none; }
   .reopen-impact { display: grid; gap: 0.55rem; margin: 0; padding: 0.75rem; border-radius: var(--radius-sm); background: var(--surface-alt); }
   .reopen-impact div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.35rem 0.8rem; font-size: 0.87rem; }
@@ -810,7 +959,7 @@
     }
     .section-count, .toggle-symbol { display: grid; place-items: center; min-width: 28px; height: 28px; padding: 0 0.4rem; color: var(--link); background: var(--success-bg); border-radius: 999px; font-size: 0.8rem; }
     .collapsible-content.collapsed { display: none; }
-    .actions > button:not(.edit-cashouts), main > .secondary, .actions.start-closing, #buyin-section { display: none; }
+    .actions > button:not(.edit-cashouts), main > .secondary:not(.cancel-closing), .actions.start-closing, #buyin-section { display: none; }
     .mobile-action-bar {
       position: fixed;
       inset: auto 0 0;

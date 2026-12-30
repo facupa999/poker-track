@@ -104,6 +104,7 @@ type ResultRow = PlayerTotals & {
   net: number
 }
 type ResultPage = { rows: ResultRow[], cursor: import('firebase/firestore').QueryDocumentSnapshot | null }
+type LiveResults = { rows: ResultRow[], hasMore: boolean, fromCache: boolean }
 type TableOption = { value: string, label: string }
 type Suggestion = { id: string, status: string, title: string, description: string, createdAt?: DbTime, authorName: string }
 type ActivityDetails = {

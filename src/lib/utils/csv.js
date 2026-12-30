@@ -1,13 +1,37 @@
+import { formatDay } from './format.js'
+
+/** @type {Record<string, string>} */
+const movementStatus = {
+  confirmed: 'Confirmado', pending: 'Pendiente', rejected: 'Rechazado', cancelled: 'Cancelado', superseded: 'Corregido',
+}
+
+/** @param {unknown} value */
+function quoted(value) {
+  const text = String(value ?? '')
+  // Prevent untrusted session, table, place and player names from becoming formulas.
+  const safe = typeof value === 'string' && /^\s*[=+\-@]/.test(text) ? "'" + text : text
+  return `"${safe.replaceAll('"', '""')}"`
+}
+
+/**
+ * Spreadsheets set up for Argentina split columns by semicolon.
+ * @param {unknown[]} values
+ */
+export const csvRow = (values) => values.map(quoted).join(';')
+
 /** @param {{session: Omit<PokerSession, 'id'|'createdBy'>, buyins: Buyin[], cashouts: Cashout[], earlyExits?: EarlyExit[], advancePayments?: Omit<Payment, 'fromPlayerId'|'toPlayerId'>[], transfers: NamedTransfer[]}} options */
 export function sessionToCSV({ session, buyins, cashouts, earlyExits = [], advancePayments = [], transfers }) {
+  /** @type {string[]} */
   const rows = []
+  /** @param {unknown[]} values */
+  const add = (...values) => rows.push(csvRow(values))
 
-  rows.push(`Sesión,${session.name || 'Partida sin nombre'}`)
-  rows.push(`Estado,${session.status === 'closed' ? 'Cerrada' : 'Activa'}`)
-  rows.push(`Fecha,${session.createdAt?.toDate ? new Intl.DateTimeFormat('es-AR').format(session.createdAt.toDate()) : ''}`)
+  add('Partida', session.name || 'Partida sin nombre')
+  add('Estado', session.status === 'closed' ? 'Cerrada' : 'Activa')
+  add('Fecha', formatDay(session.createdAt))
   rows.push('')
 
-  rows.push('Lugar,Jugador,Tipo,Compras (ARS),Total Compra,Cashout (ARS),Neto')
+  add('Lugar', 'Jugador', 'Tipo', 'Compras (ARS)', 'Total de compras (ARS)', 'Fichas al salir (ARS)', 'Resultado (ARS)')
 
   for (const p of session.players) {
     const id = p.userId || p.playerId || p.displayName
@@ -22,46 +46,47 @@ export function sessionToCSV({ session, buyins, cashouts, earlyExits = [], advan
     const net = totalCashout - totalBuyin
     const type = p.userId ? 'Registrado' : 'Invitado'
 
-    rows.push(`${p.seatNumber || ''},"${p.displayName}",${type},"${buyinList}",${totalBuyin},${totalCashout},${net}`)
+    add(p.seatNumber || '', p.displayName, type, buyinList, totalBuyin, totalCashout, net)
   }
 
   rows.push('')
 
   const exitHistory = earlyExits.filter((exit) => ['confirmed', 'superseded', 'rejected'].includes(exit.status))
   if (exitHistory.length > 0) {
-    rows.push('Salidas anticipadas')
-    rows.push('Jugador,Fichas,Compras del tramo,Resultado,Estado,Reingresó')
+    add('Salidas anticipadas')
+    add('Jugador', 'Fichas', 'Compras del tramo', 'Resultado', 'Estado', 'Reingresó')
     for (const exit of exitHistory) {
-      rows.push(`"${exit.playerDisplayName}",${exit.cashoutAmount},${exit.buyinAmount},${exit.result},${exit.status},${exit.reenteredAt ? 'Sí' : 'No'}`)
+      add(exit.playerDisplayName, exit.cashoutAmount, exit.buyinAmount, exit.result, movementStatus[exit.status] || exit.status, exit.reenteredAt ? 'Sí' : 'No')
     }
     rows.push('')
   }
 
   if (advancePayments.length > 0) {
-    rows.push('Pagos anticipados')
-    rows.push('De,Para,Monto (ARS),Estado')
+    add('Pagos anticipados')
+    add('De', 'Para', 'Monto (ARS)', 'Estado')
     for (const payment of advancePayments) {
-      const status = payment.method === 'cash' && payment.status === 'confirmed' ? 'Pagado en efectivo' : payment.status
-      rows.push(`"${payment.fromPlayerDisplayName}","${payment.toPlayerDisplayName}",${payment.amount},${status}`)
+      const status = payment.method === 'cash' && payment.status === 'confirmed' ? 'Pagado en efectivo' : movementStatus[payment.status] || payment.status
+      add(payment.fromPlayerDisplayName, payment.toPlayerDisplayName, payment.amount, status)
     }
     rows.push('')
   }
 
   if (transfers && transfers.length > 0) {
-    rows.push('Transferencias')
-    rows.push('De,Para,Monto (ARS),Estado')
+    add('Transferencias')
+    add('De', 'Para', 'Monto (ARS)', 'Estado')
     for (const t of transfers) {
       const status = t.status === 'paid' ? (t.method === 'cash' ? 'Pagada en efectivo' : 'Pagada') : 'Pendiente'
-      rows.push(`"${t.fromName}","${t.toName}",${t.amount},${status}`)
+      add(t.fromName, t.toName, t.amount, status)
     }
   }
 
-  return rows.join('\n')
+  return rows.join('\r\n')
 }
 
 /** @param {string} csv @param {string} filename */
 export function downloadCSV(csv, filename) {
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+  // The mark tells spreadsheets that accents are UTF-8.
+  const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url

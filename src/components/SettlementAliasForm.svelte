@@ -2,8 +2,11 @@
   import Modal from './Modal.svelte'
   import { getSettlementAlias, setSettlementAlias } from '../lib/services/settlementAliasService.js'
   import { userFacingError } from '../lib/utils/errors.js'
+  import { readDraft, writeDraft } from '../lib/utils/localDraft.js'
 
-  let { sessionId, disabled = false } = $props()
+  let { sessionId, userId, disabled = false } = $props()
+  // The alias rarely changes, so the last one used on this device is offered in the next game.
+  let rememberedKey = $derived(`pokertrack:settlement-alias:${userId}`)
   let open = $state(false)
   let alias = $state('')
   let savedAlias = $state('')
@@ -19,7 +22,8 @@
     error = ''
     feedback = ''
     try {
-      alias = savedAlias = await getSettlementAlias(sessionId)
+      savedAlias = await getSettlementAlias(sessionId)
+      alias = savedAlias || readDraft(rememberedKey) || ''
       loaded = true
     } catch (cause) {
       loaded = false
@@ -36,6 +40,7 @@
     error = ''
     try {
       savedAlias = await setSettlementAlias(sessionId, value)
+      writeDraft(rememberedKey, savedAlias || null)
       open = false
       feedback = savedAlias ? 'Alias guardado para esta partida.' : 'Alias quitado de la partida.'
     } catch (cause) {
@@ -69,6 +74,9 @@
           required
           disabled={disabled || saving}
         />
+        {#if !savedAlias && alias && alias === readDraft(rememberedKey)}
+          <p class="hint">Es el último que usaste. Guardalo para compartirlo en esta partida.</p>
+        {/if}
         <div class="actions">
           {#if savedAlias}
             <button type="button" class="secondary" onclick={() => save('')} disabled={disabled || saving}>Quitar alias</button>

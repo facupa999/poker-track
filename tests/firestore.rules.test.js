@@ -70,7 +70,7 @@ describe('Firestore rules', () => {
     await seed('sessions/session-1/activity/event-1', { type: 'session_created' })
     await seed('buyins/buyin-1', buyin())
     const globalDb = testEnv.authenticatedContext('outsider', { globalAdmin: true }).firestore()
-    const regularDb = testEnv.authenticatedContext('outsider', { email: 'facundo.pazabella@99gmail.com' }).firestore()
+    const regularDb = testEnv.authenticatedContext('outsider', { email: 'sin-rol@example.com' }).firestore()
     const sessions = (db) => query(collection(db, 'sessions'), where('status', '==', 'active'), orderBy('createdAt', 'desc'))
     await assertSucceeds(getDocs(sessions(globalDb)))
     await assertSucceeds(getDocs(query(collection(globalDb, 'buyins'), where('sessionId', '==', 'session-1'))))

@@ -1,4 +1,5 @@
 <script>
+  import { push } from 'svelte-spa-router'
   import { auth, isGlobalAdmin } from '../lib/auth.js'
   import { getSuggestions, setSuggestionStatus, submitSuggestion } from '../lib/services/suggestionService.js'
   import { userFacingError } from '../lib/utils/errors.js'
@@ -83,9 +84,11 @@
   }
 </script>
 
-<main>
-  <a href="#/profile">← Perfil</a>
+<header>
+  <button type="button" onclick={() => push('/profile')}>← Perfil</button>
   <h1>Proponer una mejora</h1>
+</header>
+<main>
   <form onsubmit={send}>
     <label for="title">Título</label>
     <input id="title" bind:value={title} maxlength="100" disabled={sending} required />
@@ -136,14 +139,27 @@
 <MobileNav active="profile" />
 
 <style>
+  header { display: flex; align-items: center; gap: 0.75rem; min-height: var(--header-h); padding: 0.75rem clamp(1rem, 4vw, 2.5rem); background: var(--primary); color: white; box-shadow: 0 8px 28px rgba(5, 32, 26, 0.16); }
+  header h1 { font-size: 1.15rem; margin: 0; letter-spacing: -0.025em; }
+  header button { min-height: 44px; padding: 0.5rem 0.85rem; background: rgba(255,255,255,0.06); color: white; border: 1px solid rgba(255,255,255,0.22); border-radius: var(--radius-sm); }
+  header button:hover { background: rgba(255,255,255,0.13); border-color: rgba(255,255,255,0.42); }
   main { width: min(100%, 720px); margin-inline: auto; padding: 1.25rem 1rem calc(6rem + var(--safe-b)); }
-  h1 { margin-block: 0.75rem 1rem; }
-  form, article { display: grid; gap: 0.55rem; padding: 1rem; background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius-md); }
-  form button, select { justify-self: start; }
+  form, article { display: grid; gap: 0.55rem; padding: 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+  label { font-size: 0.9rem; font-weight: 600; }
+  input, textarea, select { min-width: 0; min-height: 46px; padding: 0.65rem 0.8rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
   textarea { resize: vertical; }
+  main button { min-height: 44px; padding: 0.55rem 0.9rem; color: var(--link); background: var(--surface-alt); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 0.9rem; font-weight: 700; }
+  main button:hover { background: var(--chip-bg); }
+  form button[type='submit'] { color: white; background: var(--primary); border-color: transparent; }
+  form button[type='submit']:hover { background: var(--primary-hover); }
+  main button:disabled { opacity: 0.55; }
+  form [role='status'] { color: var(--success); }
+  select { justify-self: start; }
   section { display: grid; gap: 0.75rem; margin-top: 1.75rem; }
   .section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
   h2, h3, p { margin: 0; }
+  h2 { font-size: 1.15rem; letter-spacing: -0.025em; }
+  h3 { font-size: 1rem; }
   time { font-size: 0.85rem; color: var(--text-secondary); }
   h3, .description { overflow-wrap: anywhere; }
   .description { white-space: pre-wrap; }

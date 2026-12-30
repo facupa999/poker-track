@@ -104,7 +104,7 @@ export async function showForegroundNotification(payload) {
   if (!registration) return
   await registration.showNotification(payload.data.title, {
     body: payload.data.body,
-    icon: '/favicon.svg',
+    icon: '/icon-192.png',
     data: payload.data,
   })
 }

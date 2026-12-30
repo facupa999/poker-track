@@ -3,7 +3,7 @@ import { prepareResultIndex } from '../functions/resultIndex.js'
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { assertFails, initializeTestEnvironment } from '@firebase/rules-unit-testing'
-import { Timestamp, doc, getDoc, setDoc, writeBatch } from 'firebase/firestore'
+import { Timestamp, disableNetwork, doc, enableNetwork, getDoc, setDoc, writeBatch } from 'firebase/firestore'
 import { getAllPlayerResults, getPlayerResultsPage, getResultTables, listenMonthlyResults, listenPlayerResults } from '../src/lib/services/statsService.js'
 
 const requireFunctions = createRequire(new URL('../functions/package.json', import.meta.url))
@@ -47,6 +47,12 @@ beforeAll(async () => {
     batch.set(doc(db, 'sessions/undated'), {
       playerIds: ['player'], status: 'closed', closedAt: null, location: '',
     })
+    // The earliest sessions were saved without a location field.
+    batch.set(doc(db, 'sessions/no-location'), {
+      playerIds: ['player'], players: [{ userId: 'player' }], status: 'closed',
+      closedAt: Timestamp.fromDate(new Date('2026-07-15T12:00:00Z')),
+      playerResults: { player: { buyins: 4000, cashouts: 4000 } },
+    })
     batch.set(doc(db, 'sessions/another-day'), {
       ...session, closedAt: Timestamp.fromDate(new Date('2026-09-08T03:00:00Z')),
     })
@@ -85,6 +91,7 @@ it('carga resultados históricos debajo de la primera página y aplica el calend
     expect.objectContaining({ sessionId: 'legacy', buyins: 4000, cashouts: 4500, net: 500 }),
   ])
   expect(await getAllPlayerResults('player', { table: 'none' })).toEqual([
+    expect.objectContaining({ sessionId: 'no-location' }),
     expect.objectContaining({ sessionId: 'undated', closedAt: null }),
   ])
   expect((await getAllPlayerResults('player', { from: '2026-09-08' })).map((row) => row.sessionId))
@@ -94,7 +101,7 @@ it('carga resultados históricos debajo de la primera página y aplica el calend
 
 it('mantiene el mismo resultado con resúmenes mensuales y restringe el acceso al dueño', async () => {
   const months = await server.collection('users/player/resultMonths').get()
-  expect(months.docs.map((item) => item.id)).toEqual(['2026-09', 'undated'])
+  expect(months.docs.map((item) => item.id)).toEqual(['2026-07', '2026-09', 'undated'])
   const other = environment.authenticatedContext('other').firestore()
   for (const path of ['users/player/resultMonths/2026-09', 'users/player/resultIndex/state']) {
     await assertFails(getDoc(doc(other, path)))
@@ -103,7 +110,8 @@ it('mantiene el mismo resultado con resúmenes mensuales y restringe el acceso a
   for (const filters of [{}, { from: '2026-09-08' }, { to: '2026-09-07', table: 'group:friends' },
     { table: 'place:Casa de Sofía' }, { table: 'none' }]) {
     const monthly = await new Promise((resolve, reject) => {
-      const stop = listenMonthlyResults('player', filters, (rows) => {
+      const stop = listenMonthlyResults('player', filters, (rows, fromCache) => {
+        if (fromCache) return
         stop()
         resolve(rows)
       }, reject)
@@ -126,10 +134,41 @@ it('conserva las páginas cargadas cuando cambia la primera y al reabrir una par
         if (updates.length === 3) resolve()
       }, reject, 50)
     })
-    expect(updates.map((ids) => ids.length)).toEqual([30, 31, 30])
+    expect(updates.map((ids) => ids.length)).toEqual([31, 32, 31])
     expect(updates[1]).toEqual(['fresh', ...updates[0]])
     expect(updates[2]).toEqual(updates[0])
   } finally {
     stop?.()
+  }
+}, 30000)
+
+it('muestra sin conexión el historial y las estadísticas ya consultados', async () => {
+  const filters = { from: '2026-09-07', to: '2026-09-07', table: 'place:Casa de Sofía' }
+  /** Resolves with the live rows, then with the cached ones after losing the connection. */
+  const follow = (listen) => new Promise((resolve, reject) => {
+    let live
+    const stop = listen((rows, fromCache) => {
+      if (!fromCache && !live) {
+        live = rows
+        disableNetwork(playerDb).catch(reject)
+      } else if (fromCache && live) {
+        stop()
+        resolve({ live, cached: rows })
+      }
+    }, reject)
+  })
+  try {
+    for (const listen of [
+      (next, fail) => listenPlayerResults('player', filters, (page) => next(page.rows, page.fromCache), fail),
+      (next, fail) => listenMonthlyResults('player', filters, next, fail),
+    ]) {
+      const { live, cached } = await follow(listen)
+      expect(live).toEqual([expect.objectContaining({ sessionId: 'legacy' })])
+      // A result whose movements are no longer cached is omitted instead of shown as $0.
+      expect(cached.every((row) => row.sessionId === 'legacy' && row.net === 500)).toBe(true)
+      await enableNetwork(playerDb)
+    }
+  } finally {
+    await enableNetwork(playerDb)
   }
 }, 30000)

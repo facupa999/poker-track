@@ -3,10 +3,12 @@
   import { requireUser } from '../lib/auth.js'
   import { listenMonthlyResults } from '../lib/services/statsService.js'
   import { summarizePlayerResults } from '../lib/utils/playerStats.js'
+  import { formatMoney, formatSignedMoney } from '../lib/utils/format.js'
   import { userFacingError } from '../lib/utils/errors.js'
   import ResultFilters from '../components/ResultFilters.svelte'
   import ResultDownloadButton from '../components/ResultDownloadButton.svelte'
   import ResultsChart from '../components/ResultsChart.svelte'
+  import CachedNotice from '../components/CachedNotice.svelte'
   import MobileNav from '../components/MobileNav.svelte'
 
   /** @type {ResultRow[]} */
@@ -20,6 +22,7 @@
   let stats = $derived(summarizePlayerResults(sessions))
   let loading = $state(true)
   let loadError = $state('')
+  let fromCache = $state(false)
   let retryVersion = $state(0)
 
   $effect(() => {
@@ -31,8 +34,9 @@
     visibleLimit = 25
     if (invalidDates) return
 
-    return listenMonthlyResults(requireUser().uid, selected, (rows) => {
+    return listenMonthlyResults(requireUser().uid, selected, (rows, cached) => {
       sessions = rows
+      fromCache = cached
       loading = false
       loadError = ''
     }, (cause) => {
@@ -40,11 +44,6 @@
       loading = false
     })
   })
-
-  /** @param {number|null} number */
-  function format(number) {
-    return (Number(number) < 0 ? '−' : '') + '$' + Math.abs(Number(number)).toLocaleString('es-AR')
-  }
 
   /** @param {number|null} number */
   function netClass(number) {
@@ -60,6 +59,7 @@
 
   <main>
     <ResultFilters {sessions} bind:from bind:to bind:table />
+    {#if fromCache && !loadError && !loading && !invalidDates}<CachedNotice />{/if}
     {#if loadError}
       <div class="error" role="alert">
         <p>{loadError}</p>
@@ -68,24 +68,24 @@
     {:else if loading}
       <p class="status" role="status">Calculando las estadísticas del período…</p>
     {:else if sessions.length === 0 && !invalidDates}
-      <p class="status" role="status">{from || to || table ? 'No hay partidas para estos filtros.' : 'Todavía no hay partidas cerradas.'}</p>
+      <p class="status" role="status">{fromCache ? 'No hay partidas guardadas en este dispositivo.' : from || to || table ? 'No hay partidas para estos filtros.' : 'Todavía no hay partidas cerradas.'}</p>
     {:else if !invalidDates}
-      <ResultDownloadButton {filters} rows={sessions} />
       <div class="summary">
+        <div class="stat-card total"><span class="stat-label">Resultado neto</span><span class="stat-value {netClass(stats.totalNet)}">{formatSignedMoney(stats.totalNet)}</span></div>
         <div class="stat-card"><span class="stat-label">Partidas jugadas</span><span class="stat-value">{stats.sessionsPlayed}</span></div>
         <div class="stat-card"><span class="stat-label">Ganadas</span><span class="stat-value pos">{stats.profitableSessions}</span></div>
-        <div class="stat-card"><span class="stat-label">Total compras</span><span class="stat-value">{format(stats.totalBuyins)}</span></div>
-        <div class="stat-card"><span class="stat-label">Total cash-outs</span><span class="stat-value">{format(stats.totalCashouts)}</span></div>
+        <div class="stat-card"><span class="stat-label">Compras</span><span class="stat-value">{formatMoney(stats.totalBuyins)}</span></div>
+        <div class="stat-card"><span class="stat-label">Fichas al salir</span><span class="stat-value">{formatMoney(stats.totalCashouts)}</span></div>
         <div class="stat-card">
           <span class="stat-label">Mediana por partida</span>
-          <span class="stat-value {netClass(stats.medianNet)}">{format(stats.medianNet)}</span>
+          <span class="stat-value {netClass(stats.medianNet)}">{formatSignedMoney(stats.medianNet ?? 0)}</span>
         </div>
-        <div class="stat-card total"><span class="stat-label">Resultado neto</span><span class="stat-value {netClass(stats.totalNet)}">{format(stats.totalNet)}</span></div>
       </div>
 
       <ResultsChart sessions={stats.sessions} />
 
       <h2>Detalle por partida</h2>
+      <ResultDownloadButton {filters} rows={fromCache ? null : sessions} />
       <div class="session-list">
         {#each stats.sessions.slice(0, visibleLimit) as session (session.sessionId)}
           <button class="session-row" onclick={() => push(`/session/${session.sessionId}`)}>
@@ -93,9 +93,9 @@
             <span class="row-meta">
               {session.players} jugadores{session.groupName ? ` · ${session.groupName}` : ''}{session.sessionLocation ? ` · ${session.sessionLocation}` : ''}
             </span>
-            <span class="metric"><small>Compras</small><span>{format(session.buyins)}</span></span>
-            <span class="metric"><small>Cash-out</small><span>{format(session.cashouts)}</span></span>
-            <span class="metric net {netClass(session.net)}"><small>Neto</small><span>{format(session.net)}</span></span>
+            <span class="metric"><small>Compras</small><span>{formatMoney(session.buyins)}</span></span>
+            <span class="metric"><small>Fichas al salir</small><span>{formatMoney(session.cashouts)}</span></span>
+            <span class="metric net {netClass(session.net)}"><small>Resultado</small><span>{formatSignedMoney(session.net)}</span></span>
           </button>
         {/each}
       </div>
@@ -115,9 +115,9 @@
   .status { text-align: center; color: var(--text-secondary); margin-top: 3rem; }
   .error { text-align: center; color: var(--danger); margin-top: 2rem; background: var(--danger-bg); padding: 1rem; border-radius: var(--radius); }
   .error button { margin-top: 0.6rem; padding: 0.45rem 0.8rem; border: 1px solid currentColor; color: inherit; background: transparent; border-radius: var(--radius-sm); }
-  .summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.8rem; margin-bottom: 2rem; }
+  .summary { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.8rem; margin-bottom: 2rem; }
   .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); padding: 1rem; display: flex; flex-direction: column; gap: 0.35rem; }
-  .stat-card.total { grid-column: span 2; background: linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 75%, var(--success))); color: white; border-color: transparent; }
+  .stat-card.total { grid-column: 1 / -1; background: linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 75%, var(--success))); color: white; border-color: transparent; }
   .stat-label { font-size: 0.82rem; color: var(--text-secondary); }
   .stat-card.total .stat-label { color: rgba(255,255,255,0.8); }
   .stat-value { font-size: clamp(1.25rem, 3vw, 1.7rem); font-weight: 780; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -136,12 +136,12 @@
   .metric.net { font-weight: 700; }
   .load-more { display: block; margin: 1rem auto; min-height: 44px; padding: 0.6rem 1rem; color: var(--link); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 
-  @media (max-width: 640px) {
+  @media (max-width: 720px) {
     .layout { padding-bottom: calc(4.8rem + var(--safe-b)); }
     header { padding-inline: 1rem; }
     .back-button { display: none; }
     .summary { grid-template-columns: repeat(2, 1fr); }
-    .stat-card.total { grid-column: 1 / -1; }
+    .stat-card:last-child { grid-column: 1 / -1; }
     .session-row { grid-template-columns: repeat(3, 1fr); }
     .row-name { grid-column: 1 / -1; }
     .row-meta { grid-column: 1 / -1; }

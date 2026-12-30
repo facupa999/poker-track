@@ -3,6 +3,22 @@
 App: https://poker-track-ebb4e.web.app
 Inicio del registro: 02/08/2026
 
+## Validación local del 30/12/2026
+
+Pasaron las 100 pruebas unitarias, las 71 de reglas e integración y las 8 de Playwright en Chrome con emuladores de Firebase. La prueba nueva del navegador quita a un jugador que tenía la partida abierta, anula la partida y cierra la sesión sin conexión.
+
+El chequeo estricto de Svelte terminó sin errores ni advertencias y la compilación de producción se completó correctamente. npm informó un aviso de severidad baja en `@grpc/grpc-js`, que llega con Firebase y afecta a servidores gRPC. La aplicación no los usa y resolverlo exige pasar a Firebase 13. Functions no tuvo avisos.
+
+También se recorrieron las pantallas en teléfono, a 680 px y en escritorio, con los temas claro y oscuro: creación, compras, salidas anticipadas, cierre con nueve jugadores, pagos, historial, estadísticas, perfil y propuestas.
+
+Quedan por verificar:
+
+- En dispositivos reales, la instalación de la PWA y la recepción y apertura de notificaciones.
+- En el sitio publicado, la cabecera `Cache-Control: no-cache` de `/` y `/index.html`. El emulador de Hosting no aplica en Windows las cabeceras de `firebase.json`.
+- En una planilla en español, las columnas y los acentos de los CSV.
+
+Esta validación no incluyó un despliegue.
+
 ## Validación local del 24/12/2026
 
 Pasaron las 79 pruebas unitarias, las 65 de reglas e integración y las 5 de Playwright en Chrome con emuladores de Firebase. Se verificaron los reintentos tras perder la respuesta y recargar, el registro mediante invitación con QR, la actualización del historial paginado y las estadísticas al cerrar y reabrir una partida.

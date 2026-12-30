@@ -1,12 +1,20 @@
 import { FieldValue } from 'firebase-admin/firestore'
+import { currentAdminId } from './finance.js'
 import { playerKey } from './sessionPlayers.js'
+
+// Outside the table, only the global admin role can act on a session.
+export function actorName(session, actorId) {
+  const actor = (session.players || []).find((player) => player.userId === actorId)
+  if (actor) return actor.displayName || 'Jugador'
+  if (currentAdminId(session) === actorId) return session.adminDisplayName || 'Jugador'
+  return 'Administrador global'
+}
 
 // Called inside the same transaction/batch as the business operation.
 export function recordActivity(writer, sessionRef, session, actorId, type, details = {}, entityId = sessionRef.id) {
-  const actor = (session.players || []).find((player) => player.userId === actorId)
   writer.create(sessionRef.collection('activity').doc(), {
     type, entityId, actorId,
-    actorName: actor?.displayName || (session.adminId === actorId ? session.adminDisplayName : '') || 'Jugador',
+    actorName: actorName(session, actorId),
     occurredAt: FieldValue.serverTimestamp(), details,
   })
 }

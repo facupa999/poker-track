@@ -9,8 +9,9 @@
     resolveEarlyExit,
   } from '../lib/services/earlyExitService.js'
   import { userFacingError } from '../lib/utils/errors.js'
+  import { formatMoney } from '../lib/utils/format.js'
 
-  /** @type {{sessionId: string, players: Player[], earlyExits: ExitRecord[], advancePayments: PaymentRecord[], currentUserId: string, isAdmin: boolean, isSessionAdmin: boolean, disabled?: boolean, pendingInPanel?: boolean}} */
+  /** @type {{sessionId: string, players: Player[], earlyExits: ExitRecord[], advancePayments: PaymentRecord[], currentUserId: string, isAdmin: boolean, isSessionAdmin: boolean, inPlay: boolean, disabled?: boolean}} */
   let {
     sessionId,
     players,
@@ -19,8 +20,8 @@
     currentUserId,
     isAdmin,
     isSessionAdmin,
+    inPlay,
     disabled = false,
-    pendingInPanel = false,
   } = $props()
 
   /** @type {Record<string, number|string>} */
@@ -57,8 +58,8 @@
 
   /** @param {ExitRecord} exit */
   function outcomeText(exit) {
-    if (exit.result > 0) return `Ganó $${exit.result.toLocaleString()}`
-    if (exit.result < 0) return `Perdió $${Math.abs(exit.result).toLocaleString()}`
+    if (exit.result > 0) return `Ganó ${formatMoney(exit.result)}`
+    if (exit.result < 0) return `Perdió ${formatMoney(-exit.result)}`
     return 'Quedó empatado'
   }
 
@@ -70,7 +71,7 @@
   /** @param {Player} player */
   function mayRequest(player) {
     const id = keyOf(player)
-    return stateOf(player) === 'active'
+    return inPlay && stateOf(player) === 'active'
       && !(isSessionAdmin && id === currentUserId)
       && ((player.userId && id === currentUserId) || (!player.userId && isAdmin))
   }
@@ -78,14 +79,8 @@
   /** @param {ExitRecord} exit */
   function mayRecordPayment(exit) {
     const player = players.find((item) => keyOf(item) === exit.playerId)
-    return exit.result < 0 && !activePayment(exit)
+    return inPlay && exit.result < 0 && !activePayment(exit)
       && ((player?.userId && exit.playerId === currentUserId) || (!player?.userId && isAdmin))
-  }
-
-  /** @param {PaymentRecord} payment */
-  function mayResolvePayment(payment) {
-    const receiver = players.find((player) => keyOf(player) === payment.toPlayerId)
-    return isAdmin || receiver?.userId === currentUserId
   }
 
   /** @param {string} key @param {() => Promise<unknown>} action */
@@ -127,25 +122,28 @@
     run(`correct-exit-${exit.id}`, () => correctEarlyExit({ exitId: exit.id, cashoutAmount: amount, reason: correctionReasons[exit.id] || '' }))
   }
 
-  /** @param {PaymentRecord} payment */
-  function submitPaymentCorrection(payment) {
+  /** @param {PaymentRecord} payment @param {string} reason */
+  function submitPaymentCorrection(payment, reason) {
     const options = candidates(payment.fromPlayerId)
     const toPlayerId = correctionReceivers[payment.id] || (options[0] ? keyOf(options[0]) : '')
     if (!toPlayerId) return
-    run(`correct-payment-${payment.id}`, () => correctAdvancePayment({ paymentId: payment.id, toPlayerId, reason: correctionReasons[payment.id] || '' }))
+    run(`correct-payment-${payment.id}`, () => correctAdvancePayment({ paymentId: payment.id, toPlayerId, reason }))
   }
 </script>
 
 <section class="early-exits">
   <h3>Salidas anticipadas</h3>
-  <p class="hint">El jugador anota sus fichas y el admin confirma el resultado.</p>
-  {#if isSessionAdmin}<p class="hint">Para retirarte, primero transferí el rol de admin.</p>{/if}
+  {#if inPlay && isAdmin}
+    <p class="hint">Cada jugador pide su salida desde su cuenta y vos la confirmás. Por los invitados la pedís vos.{isSessionAdmin ? ' Para retirarte, primero transferí el rol de admin.' : ''}</p>
+  {:else if players.some(mayRequest)}
+    <p class="hint">Si te vas antes, anotá tus fichas. El admin confirma el resultado.</p>
+  {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
   {#each players.filter(mayRequest) as player}
     {@const id = keyOf(player)}
     <div class="request-row">
-      <label for="early-exit-{id}">{id === currentUserId ? 'Mis fichas al retirarme' : `Fichas de ${playerLabel(player)}`}</label>
+      <label for="early-exit-{id}">{id === currentUserId ? 'Mis fichas al retirarme' : `Fichas de ${player.displayName} (lugar ${player.seatNumber || '—'})`}</label>
       <div class="inline-form">
         <input
           id="early-exit-{id}"
@@ -170,16 +168,7 @@
       <strong>Esperando confirmación</strong>
       {#each pendingExits as exit}
         <article class="event pending">
-          <div>
-            <b>{exit.playerDisplayName}</b> retira ${exit.cashoutAmount.toLocaleString()}
-            <span>{outcomeText(exit)}</span>
-          </div>
-          {#if isAdmin && !pendingInPanel}
-            <div class="actions">
-              <button class="confirm" onclick={() => run(`confirm-${exit.id}`, () => resolveEarlyExit({ exitId: exit.id, decision: 'confirmed' }))} disabled={disabled || Boolean(busyKey)}>Confirmar</button>
-              <button class="danger" onclick={() => run(`reject-${exit.id}`, () => resolveEarlyExit({ exitId: exit.id, decision: 'rejected' }))} disabled={disabled || Boolean(busyKey)}>Rechazar</button>
-            </div>
-          {/if}
+          <div><b>{exit.playerDisplayName}</b> retira {formatMoney(exit.cashoutAmount)} · {outcomeText(exit)}</div>
         </article>
       {/each}
     </div>
@@ -195,30 +184,20 @@
             <b>{exit.playerDisplayName}</b>
             <span class:win={exit.result > 0} class:loss={exit.result < 0}>{outcomeText(exit)}</span>
           </div>
-          <span>Fichas retiradas: ${exit.cashoutAmount.toLocaleString()}</span>
+          <span>Fichas retiradas: {formatMoney(exit.cashoutAmount)}</span>
           {#if exit.reenteredAt}<span class="reentered">↩ Reingresó a la partida</span>{/if}
           {#if payment}
             <div class="payment" class:pending={payment.status === 'pending'}>
-              <span>Pago a {payment.toPlayerDisplayName}: ${payment.amount.toLocaleString()} · {payment.status === 'confirmed' ? 'confirmado' : 'pendiente'}</span>
-              {#if payment.status === 'pending' && mayResolvePayment(payment) && !(isAdmin && pendingInPanel)}
+              <span>Pago a {payment.toPlayerDisplayName}: {formatMoney(payment.amount)} · {payment.status === 'confirmed' ? 'confirmado' : 'pendiente'}</span>
+              {#if inPlay && !isAdmin && payment.status === 'pending' && payment.toPlayerId === currentUserId}
                 <div class="actions">
-                  <button class="confirm" onclick={() => run(`confirm-payment-${payment.id}`, () => resolveAdvancePayment({ paymentId: payment.id, decision: 'confirmed' }))} disabled={disabled || Boolean(busyKey)}>Confirmar recepción</button>
-                  <button class="danger" onclick={() => run(`cancel-payment-${payment.id}`, () => resolveAdvancePayment({ paymentId: payment.id, decision: 'cancelled' }))} disabled={disabled || Boolean(busyKey)}>Cancelar</button>
-                </div>
-              {/if}
-              {#if isAdmin}
-                <input type="text" bind:value={correctionReasons[payment.id]} maxlength="240" placeholder="Motivo de corrección (opcional)" aria-label="Motivo de corrección del receptor" disabled={disabled || Boolean(busyKey)} />
-                <div class="inline-form compact">
-                  <select bind:value={correctionReceivers[payment.id]} disabled={disabled || Boolean(busyKey)} aria-label="Corregir receptor">
-                    {#each candidates(payment.fromPlayerId) as player}
-                      <option value={keyOf(player)}>{playerLabel(player)}</option>
-                    {/each}
-                  </select>
-                  <button onclick={() => submitPaymentCorrection(payment)} disabled={disabled || Boolean(busyKey) || candidates(payment.fromPlayerId).length === 0}>Corregir receptor</button>
+                  <button onclick={() => run(`confirm-payment-${payment.id}`, () => resolveAdvancePayment({ paymentId: payment.id, decision: 'confirmed' }))} disabled={disabled || Boolean(busyKey)}>Confirmar recepción</button>
+                  <button class="danger" onclick={() => run(`cancel-payment-${payment.id}`, () => resolveAdvancePayment({ paymentId: payment.id, decision: 'cancelled' }))} disabled={disabled || Boolean(busyKey)}>No lo recibí</button>
                 </div>
               {/if}
             </div>
           {:else if mayRecordPayment(exit)}
+            <span>Si ya se pagó, indicá a quién:</span>
             <div class="inline-form compact">
               <select bind:value={paymentReceivers[exit.id]} disabled={disabled || Boolean(busyKey)} aria-label="Jugador que recibe el pago">
                 {#each candidates(exit.playerId) as player}
@@ -228,17 +207,30 @@
               <button onclick={() => submitPayment(exit)} disabled={disabled || Boolean(busyKey) || candidates(exit.playerId).length === 0}>Registrar pago</button>
             </div>
           {/if}
-          {#if isAdmin}
-            <div class="admin-tools">
-              <input type="text" bind:value={correctionReasons[exit.id]} maxlength="240" placeholder="Motivo de corrección (opcional)" aria-label="Motivo de corrección de fichas" disabled={disabled || Boolean(busyKey)} />
-              <div class="inline-form compact">
-                <input type="number" inputmode="numeric" min="0" max="100000000" step="1" placeholder={String(exit.cashoutAmount)} bind:value={correctionAmounts[exit.id]} aria-label="Corregir fichas retiradas" disabled={disabled || Boolean(busyKey)} />
-                <button onclick={() => submitExitCorrection(exit)} disabled={disabled || Boolean(busyKey) || correctionAmounts[exit.id] === undefined || correctionAmounts[exit.id] === ''}>Corregir fichas</button>
+          {#if isAdmin && inPlay}
+            {#if players.find((player) => keyOf(player) === exit.playerId)?.latestExitId === exit.id}
+              <button class="secondary" onclick={() => run(`reactivate-${exit.playerId}`, () => reactivatePlayer({ sessionId, playerId: exit.playerId }))} disabled={disabled || Boolean(busyKey)}>Reactivar jugador</button>
+            {/if}
+            <details>
+              <summary>Corregir esta salida</summary>
+              <div class="admin-tools">
+                <input type="text" bind:value={correctionReasons[exit.id]} maxlength="240" placeholder="Motivo (opcional)" aria-label="Motivo de la corrección" disabled={disabled || Boolean(busyKey)} />
+                <div class="inline-form compact">
+                  <input type="number" inputmode="numeric" min="0" max="100000000" step="1" placeholder={String(exit.cashoutAmount)} bind:value={correctionAmounts[exit.id]} aria-label="Corregir fichas retiradas" disabled={disabled || Boolean(busyKey)} />
+                  <button onclick={() => submitExitCorrection(exit)} disabled={disabled || Boolean(busyKey) || correctionAmounts[exit.id] === undefined || correctionAmounts[exit.id] === ''}>Corregir fichas</button>
+                </div>
+                {#if payment}
+                  <div class="inline-form compact">
+                    <select bind:value={correctionReceivers[payment.id]} disabled={disabled || Boolean(busyKey)} aria-label="Corregir receptor">
+                      {#each candidates(payment.fromPlayerId) as player}
+                        <option value={keyOf(player)}>{playerLabel(player)}</option>
+                      {/each}
+                    </select>
+                    <button onclick={() => submitPaymentCorrection(payment, correctionReasons[exit.id] || '')} disabled={disabled || Boolean(busyKey) || candidates(payment.fromPlayerId).length === 0}>Corregir receptor</button>
+                  </div>
+                {/if}
               </div>
-              {#if players.find((player) => keyOf(player) === exit.playerId)?.latestExitId === exit.id}
-                <button class="secondary" onclick={() => run(`reactivate-${exit.playerId}`, () => reactivatePlayer({ sessionId, playerId: exit.playerId }))} disabled={disabled || Boolean(busyKey)}>Reactivar jugador</button>
-              {/if}
-            </div>
+            </details>
           {/if}
         </article>
       {/each}
@@ -249,10 +241,10 @@
     <details>
       <summary>Historial de correcciones y cancelaciones</summary>
       {#each auditExits as exit}
-        <p>{exit.playerDisplayName}: salida por ${exit.cashoutAmount.toLocaleString()} · {exit.status === 'superseded' ? 'corregida' : 'rechazada'}</p>
+        <p>{exit.playerDisplayName}: salida por {formatMoney(exit.cashoutAmount)} · {exit.status === 'superseded' ? 'corregida' : 'rechazada'}</p>
       {/each}
       {#each auditPayments as payment}
-        <p>{payment.fromPlayerDisplayName} → {payment.toPlayerDisplayName}: ${payment.amount.toLocaleString()} · {payment.status === 'superseded' ? 'corregido' : 'cancelado'}</p>
+        <p>{payment.fromPlayerDisplayName} → {payment.toPlayerDisplayName}: {formatMoney(payment.amount)} · {payment.status === 'superseded' ? 'corregido' : 'cancelado'}</p>
       {/each}
     </details>
   {/if}
@@ -280,15 +272,16 @@
   .reentered { color: var(--link) !important; font-weight: 600; }
   .payment { padding: 0.55rem; background: var(--surface-alt); border-radius: var(--radius-sm); }
   .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
-  .confirm { background: var(--success); }
-  .danger { background: var(--danger); }
+  .danger { background: var(--surface); color: var(--danger); border: 1px solid var(--border); }
   .secondary { background: var(--surface-alt); color: var(--text); }
-  .confirm:hover, .danger:hover { filter: brightness(0.92); }
+  .danger:hover { background: var(--danger-bg); }
   .secondary:hover { background: var(--chip-bg); }
   .compact { flex-wrap: wrap; }
   .compact input { flex: 1; }
-  details { font-size: 0.82rem; color: var(--text-secondary); }
+  details { font-size: 0.85rem; color: var(--text-secondary); }
+  summary { min-height: 44px; padding-block: 0.7rem; cursor: pointer; }
   details p { margin-top: 0.35rem; }
   .error { color: var(--danger); background: var(--danger-bg); padding: 0.6rem; border-radius: var(--radius-sm); }
-  @media (max-width: 520px) { .inline-form { flex-direction: column; } .inline-form input { width: auto; } }
+  /* On phones the section toggle already shows the title. */
+  @media (max-width: 520px) { h3 { display: none; } .inline-form { flex-direction: column; } .inline-form input { width: auto; } }
 </style>

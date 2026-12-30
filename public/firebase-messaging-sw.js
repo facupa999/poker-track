@@ -9,8 +9,12 @@ self.addEventListener('notificationclick', (event) => {
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windowClients) => {
       const appClient = windowClients.find((client) => new URL(client.url).origin === self.location.origin)
       if (appClient) {
-        await appClient.navigate(targetUrl)
-        return appClient.focus()
+        try {
+          await appClient.navigate(targetUrl)
+          return await appClient.focus()
+        } catch {
+          // Browsers reject tabs that this worker does not control yet.
+        }
       }
       return clients.openWindow(targetUrl)
     })
@@ -106,7 +110,7 @@ messaging.onBackgroundMessage((payload) => {
   if (!payload.data?.title) return
   self.registration.showNotification(payload.data.title, {
     body: payload.data.body,
-    icon: '/favicon.svg',
+    icon: '/icon-192.png',
     data: payload.data,
   })
 })

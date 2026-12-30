@@ -1,4 +1,4 @@
-import { pendingRequest, sendRecoverableRequest } from '../utils/recoverableRequest.js'
+import { discardRequest, pendingRequest, sendRecoverableRequest } from '../utils/recoverableRequest.js'
 import { auth, db, functions } from '../firebase.js'
 import { collection, getDocs, query, where, onSnapshot } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
@@ -51,6 +51,11 @@ const cashKey = (sessionId) => `pokertrack:cash-payment:${auth.currentUser?.uid}
 /** @param {string} sessionId @returns {CashPayment | null} */
 export function pendingCashPayment(sessionId) {
   return pendingRequest(cashKey(sessionId))
+}
+
+/** @param {string} sessionId */
+export function discardPendingCashPayment(sessionId) {
+  discardRequest(cashKey(sessionId))
 }
 
 /** @param {CashPayment} payment */

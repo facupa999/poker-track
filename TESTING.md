@@ -10,6 +10,7 @@
 ## Sesiones y dashboard
 
 - En **Nueva partida**, mostrar al creador como **Vos · Administrador**, sin duplicarlo ni permitir quitarlo. Con un invitado, el resumen debe indicar 2 jugadores, entrada de $4.000 y pozo de $8.000; quitarlo debe volver a 1 jugador y deshabilitar la creación.
+- Escribir un invitado y crear la partida sin presionar **Agregar**: el resumen debe contarlo y debe quedar en la mesa. Con alguna partida cerrada, **Jugaron con vos hace poco** debe ofrecer a esas personas y no repetir a quien ya está en la mesa.
 - Completar lugar, seleccionar jugadores y dejar un nombre de invitado a medio escribir. Cerrar con el botón, Escape o el fondo, navegar a otra pantalla y recargar. El borrador debe conservarse para la misma cuenta en ese dispositivo. Una creación exitosa debe limpiarlo.
 - Cortar la respuesta de creación después de guardar en el emulador. Recargar y reintentar: debe abrirse la misma partida con un solo conjunto de compras iniciales.
 - Crear dos partidas con el mismo nombre de mesa habitual. Verificar que ambas queden agrupadas en Historial y que una cuenta ajena no pueda consultar las mesas privadas del dueño.
@@ -21,7 +22,7 @@
 - Como admin, agregar un jugador registrado y uno invitado durante la partida: deben recibir un lugar sorteado, pero ninguna compra automática.
 - Confirmar que un jugador registrado agregado durante la partida pueda abrirla y solicitar su propia compra.
 - Confirmar que el jugador registrado agregado durante la partida reciba la notificación de invitación correspondiente.
-- Verificar que debajo del pozo figure la entrada promedio de jugadores con compras confirmadas y que un jugador tardío con $0 no reduzca ese valor.
+- Verificar que junto al pozo figure la entrada promedio de jugadores con compras confirmadas y que un jugador tardío con $0 no reduzca ese valor.
 - La tarjeta activa debe mostrar nombre, fecha, cantidad de jugadores y admin.
 - Como admin, transferir el rol a otro jugador registrado y activo: el dashboard y el detalle deben actualizarse en tiempo real, el nuevo admin debe recibir push y el anterior debe perder los permisos administrativos.
 - Intentar transferir el rol desde una cuenta no admin, a un invitado o a un jugador retirado: todas las operaciones deben rechazarse.
@@ -29,6 +30,8 @@
 - Crear una sesión con dos invitados de igual nombre: sus compras, cash-outs y transferencias deben mantenerse separados.
 - Manipular desde consola el nombre de un usuario registrado y el `playerId` de un invitado al llamar a `createSession`: la Function debe usar el nombre canónico y generar otro ID de invitado.
 - Intentar agregar un UID inexistente: la Function debe rechazar la operación antes de modificar la partida.
+- Como admin, quitar desde **Herramientas de mesa** a un jugador que solo tiene la entrada inicial. El pozo debe bajar $4.000, la cronología debe registrar la anulación y esa persona debe leer que ya no participa. No debe poder quitarse al admin, a quien recompró ni a nadie cuando quedan dos jugadores.
+- Anular una partida en juego: debe desaparecer del inicio de todos y no figurar en Historial ni en Estadísticas. Quien la tenga abierta debe ver que fue anulada. Con una salida o un pago anticipado registrado, la anulación debe rechazarse.
 
 ## Buy-ins y notificaciones
 
@@ -45,7 +48,7 @@
 - Crear una sesión con otro registrado que tenga FCM configurado: debe recibir la notificación de invitación.
 - Repetir los casos de push con la app en primer plano y segundo plano.
 - Hacer clic en cada notificación: debe enfocar o abrir la app directamente en la partida indicada.
-- Habilitar avisos en dos dispositivos y confirmar que ambos reciban el push; cerrar sesión en uno y confirmar que ese dispositivo quede desasociado.
+- Habilitar avisos en dos dispositivos y confirmar que ambos reciban el push; cerrar sesión en uno y confirmar que ese dispositivo quede desasociado. Repetir la salida sin conexión: debe volver al ingreso en pocos segundos.
 - Verificar en segundo plano que cada evento muestre una sola notificación.
 - Superar una cuota de callable con el mismo usuario: debe responder `resource-exhausted`; dos llamadas concurrentes no deben saltar el contador.
 
@@ -55,19 +58,19 @@
 
 - Como admin, comprobar que compras, salidas y pagos anticipados pendientes aparecen juntos al inicio de la partida. Confirmar y rechazar desde ese panel; el contador debe actualizarse y el cierre habilitarse solo cuando no quedan pendientes.
 - Como jugador, comprobar que no aparece el panel administrativo y que se mantienen los permisos de las solicitudes propias y de recepción de pagos.
-- Usar **Agregar compra** en la tarjeta de un jugador activo: el formulario debe tener ese jugador seleccionado. Un jugador retirado no debe tener esa acción; uno con una compra pendiente debe tenerla deshabilitada.
+- Usar **+ Compra** en la tarjeta de un jugador activo: el formulario debe tener ese jugador seleccionado. Un jugador retirado no debe tener esa acción; uno con una compra pendiente debe tenerla deshabilitada.
 - Con promedio de $4.000, ofrecer solo $4.000; con $7.000, ofrecer $4.000 y $6.000; con $8.000, incluir también $8.000. Excluir jugadores sin compras confirmadas del promedio y no incluir compras pendientes.
 - Con promedio real de $5.999,67, no ofrecer $6.000. Con promedio inferior a $4.000, explicar que solo está disponible la carga manual.
 - Seleccionar $6.000 y bajar el promedio desde otra pestaña: el envío rápido debe bloquearse hasta elegir otro monto o editarlo manualmente. Un monto manual mayor al promedio debe seguir permitido dentro de los límites existentes.
-- Completar fichas finales, incluido cero, y continuar a **Revisar diferencias**. Volver a editar debe conservar los montos. Revisar tanto un balance exacto como diferencias repartidas entre todos o asignadas a un jugador; los importes finales deben verse antes de guardar.
+- Completar fichas finales, incluido cero, y continuar a **Revisar diferencias**. Volver a editar debe conservar los montos. Revisar tanto un balance exacto como diferencias repartidas entre todos o asignadas a un jugador; los importes finales deben verse antes de guardar. La diferencia con el pozo debe seguir visible al desplazarse. Si el total ya coincide y faltan jugadores, **Completar con $0** debe cargarles cero.
 - Ingresar las fichas finales, incluido cero, y cancelar el cierre desde la carga o la revisión. Agregar una compra olvidada, volver a finalizar y recargar la página. Deben aparecer los mismos montos editables con el pozo actualizado. Si se sumó un jugador, su campo debe aparecer vacío. Repetir desde una liquidación ya calculada con **Corregir compras**.
-- Verificar los tres pasos del cierre en escritorio y móvil. En liquidación preliminar, mostrar la advertencia de esperar el cierre y no habilitar **Marcar pagado**.
+- Verificar los tres pasos del cierre en escritorio y móvil. En liquidación preliminar, mostrar la advertencia de esperar el cierre y no habilitar **Marcar pagado**. Una partida cerrada debe mostrar la fecha de cierre en lugar de los pasos.
 - Al cerrar, mostrar los pagos y cobros propios antes del detalle de la mesa. Marcar un pago, deshacerlo localmente y deshacerlo desde otra pestaña: el saldo personal debe reflejar siempre el estado compartido.
-- Alternar entre **Mis pagos y cobros** y **Toda la mesa**, filtrar pendientes o pagados y comprobar que el progreso y el monto pendiente de toda la mesa se actualicen en vivo. Como receptor, usar **Marcar recibido** y confirmar el cobro.
+- Alternar entre **Mis pagos y cobros** y **Toda la mesa**, filtrar pendientes o pagados y comprobar que el progreso y el monto pendiente de toda la mesa se actualicen en vivo. El filtro por estado aparece solo cuando hay pagos pendientes y registrados a la vez. Como receptor, usar **Marcar recibido** y confirmar el cobro.
 - Revisar los resultados por jugador: compras confirmadas, fichas retiradas y ganancia o pérdida. Incluir salidas corregidas y reingresos; los pagos anticipados y finales no deben alterar la ganancia. La suma de resultados debe ser cero.
 - Al recibir el cierre antes que sus transferencias, mostrar la sincronización de la liquidación final y bloquear los pagos y la exportación hasta completar los registros guardados.
 - Copiar importe y resumen; comprobar que **Mis pagos y cobros** excluye operaciones de terceros y **Toda la mesa** incluye todas. El resumen debe distinguir pendientes, pagados y liquidación preliminar. El botón de WhatsApp debe abrir un borrador para que el usuario elija el destinatario y envíe.
-- Como receptor, guardar un alias opcional. Como pagador, copiar el alias y el monto desde el pago pendiente. Verificar que otro jugador no pueda consultar ese alias y que deje de estar disponible al marcar el pago como recibido.
+- Como receptor, guardar un alias opcional. Como pagador, copiar el alias y el monto desde el pago pendiente. Verificar que otro jugador no pueda consultar ese alias y que deje de estar disponible al marcar el pago como recibido. En la partida siguiente, el formulario debe ofrecer el último alias usado en ese dispositivo y no compartirlo hasta guardarlo.
 - Reabrir una partida cerrada con pagos pendientes y pagados. Confirmar que el diálogo muestre los importes, las personas con saldos pendientes y qué pagos se conservan para la nueva liquidación.
 - Con una partida ya cargada, cortar la red durante el recuento, editar fichas y recargar la PWA instalada. Verificar la última sincronización, la edición local y el bloqueo del envío hasta que se confirmen los datos del servidor.
 - Comprobar en móvil que no haya desbordamiento horizontal, que los botones sean accesibles y que la barra inferior no tape el formulario.
@@ -80,7 +83,7 @@
 - Confirmar salidas con ganancia, pérdida, empate y cero fichas; mostrar el resultado correcto y sumar sus fichas al balance del pozo.
 - Comprobar que el admin debe transferir su rol antes de poder solicitar su propia salida.
 - Para una salida perdedora, no registrar ningún pago y verificar que la partida continúa y el jugador conserva su deuda para la liquidación final.
-- Registrar el pago completo a un jugador activo, confirmar como receptor y verificar que la deuda se traslada al custodio sin alterar las estadísticas de ganancias.
+- Registrar el pago completo a un jugador activo, confirmar como receptor y verificar que la deuda se traslada al custodio sin alterar las estadísticas de ganancias. En el teléfono, **Salidas anticipadas** debe aparecer abierta para quien tiene que confirmar el pago.
 - Usar un invitado como custodio y confirmar el pago desde el admin.
 - Dejar un pago declarado pendiente: la partida debe continuar, pero el cierre debe permanecer bloqueado hasta confirmarlo o cancelarlo.
 - Reactivar un jugador retirado, cargar una nueva compra y retirarlo otra vez; los eventos y pagos anteriores deben conservarse y contabilizarse.
@@ -128,7 +131,7 @@
 - Verificar que el resultado de cada partida sea igual en Historial y Estadísticas, incluyendo compras anuladas, salidas corregidas y jugadores reactivados. Los pagos anticipados y transferencias no deben contarse como ganancias nuevas.
 - Filtrar una partida anterior a las primeras 25 filas: debe aparecer sin cargar páginas manualmente. Probar fechas inclusivas, cierres después de medianoche UTC pero dentro del día anterior en Argentina, lugares sin nombre y fechas invertidas.
 - Comparar la curva acumulada con la suma cronológica del detalle filtrado. Probar períodos con pérdidas, empate, una sola partida y ningún resultado. Explorar el gráfico con teclado y en móvil.
-- Filtrar por mesa habitual o lugar y exportar el CSV personal. Comparar el total, la mediana y la cantidad de filas con el período elegido. Probar partidas cerradas antes y después de guardar el resumen por jugador.
+- Filtrar por mesa habitual o lugar y exportar el CSV personal. Comparar el total, la mediana y la cantidad de filas con el período elegido. Probar partidas cerradas antes y después de guardar el resumen por jugador. Abrir el archivo en una planilla en español y verificar las columnas y los acentos.
 - Abrir el registro de movimientos como miembro y verificar actualizaciones en vivo, filtros por tipo y búsqueda por persona o motivo. Cerrar el desplegable debe cancelar su suscripción.
 - Confirmar, corregir, rechazar y anular compras/salidas/pagos. Cada acción debe conservar su propio autor y fecha de servidor. Las correcciones de fichas y receptor deben mostrar los cambios y el motivo opcional ingresado.
 - Marcar un pago, deshacer y volver a marcar: deben quedar los tres eventos. Dos solicitudes concurrentes para el mismo estado no deben duplicar eventos. Un usuario sin permisos no debe modificar ni el pago ni el registro.

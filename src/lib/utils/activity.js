@@ -1,8 +1,10 @@
+import { formatMoney } from './format.js'
 import { timestampMillis } from './playerStats.js'
 
 /** @type {Record<string, string>} */
 const titles = {
-  session_created: 'Partida creada', session_closed: 'Partida cerrada', player_added: 'Jugador agregado',
+  session_created: 'Partida creada', session_closed: 'Partida cerrada', session_cancelled: 'Partida anulada',
+  player_added: 'Jugador agregado', player_removed: 'Jugador quitado de la mesa',
   guest_linked: 'Asiento de invitado vinculado',
   admin_changed: 'Administración transferida', player_reactivated: 'Jugador reactivado',
   closing_started: 'Cierre iniciado', closing_cancelled: 'Cierre cancelado', cashouts_saved: 'Fichas finales guardadas',
@@ -16,8 +18,6 @@ const titles = {
 export const activityTitle = (event) => titles[event.type] || 'Movimiento registrado'
 /** @param {string} type */
 export const activityCategory = (type) => type.startsWith('buyin_') ? 'buyins' : type.startsWith('exit_') ? 'exits' : /^(advance|settlement)_/.test(type) ? 'payments' : 'table'
-/** @param {number} amount */
-const money = (amount) => '$' + Number(amount).toLocaleString('es-AR')
 
 /** @param {Pick<ActivityEvent, 'type'|'details'|'legacy'>} event */
 export function activityDescription(event) {
@@ -25,7 +25,7 @@ export function activityDescription(event) {
   const parts = []
   if (d.playerName) parts.push(d.playerName)
   if (d.toName) parts.push(d.fromName ? `Receptor: ${d.fromName} → ${d.toName}` : `Para: ${d.toName}`)
-  if (typeof d.amount === 'number') parts.push(typeof d.previousAmount === 'number' ? `${money(d.previousAmount)} → ${money(d.amount)}` : money(d.amount))
+  if (typeof d.amount === 'number') parts.push(typeof d.previousAmount === 'number' ? `${formatMoney(d.previousAmount)} → ${formatMoney(d.amount)}` : formatMoney(d.amount))
   if (d.initial) parts.push('Entrada inicial automática')
   else if (event.type === 'buyin_created' && !event.legacy) parts.push(d.status === 'confirmed' ? 'Confirmada al cargar' : 'Solicitud registrada')
   if (typeof d.transfers === 'number') parts.push(`${d.transfers} transferencias`)

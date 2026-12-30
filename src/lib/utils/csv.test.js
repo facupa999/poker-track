@@ -24,9 +24,25 @@ describe('exportación CSV de partidas', () => {
       transfers: [],
     })
 
-    expect(csv).toContain('"Ana",Registrado,"1000",1000,500,-500')
+    expect(csv).toContain('"1";"Ana";"Registrado";"1000";"1000";"500";"-500"')
     expect(csv).toContain('Salidas anticipadas')
-    expect(csv).toContain('Ana",500,1000,-500,confirmed,Sí')
+    expect(csv).toContain('"Ana";"500";"1000";"-500";"Confirmado";"Sí"')
     expect(csv).toContain('Pagos anticipados')
+    expect(csv).toContain('"Ana";"Beto";"500";"Confirmado"')
+  })
+
+  it('escapa comillas y neutraliza fórmulas en todos los nombres', () => {
+    const formula = '=HYPERLINK("x")'
+    const cell = '"\'=HYPERLINK(""x"")"'
+    const csv = sessionToCSV({
+      session: { name: formula, status: 'closed', players: [{ userId: 'ana', displayName: formula, seatNumber: 1 }] },
+      buyins: [],
+      cashouts: [],
+      earlyExits: [{ playerId: 'ana', playerDisplayName: formula, cashoutAmount: 0, buyinAmount: 0, result: 0, status: 'confirmed' }],
+      advancePayments: [{ fromPlayerDisplayName: formula, toPlayerDisplayName: formula, amount: 1, status: 'confirmed' }],
+      transfers: [{ from: 'ana', to: 'beto', fromName: formula, toName: formula, amount: 1 }],
+    })
+    expect(csv.split(cell)).toHaveLength(8)
+    expect(csv.replaceAll(cell, '')).not.toContain('HYPERLINK')
   })
 })

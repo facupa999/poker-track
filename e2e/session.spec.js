@@ -249,3 +249,140 @@ test('mantiene el historial ampliado en vivo y calcula el mes completo', async (
     await deleteApp(app)
   }
 })
+
+test('permite descartar una compra que nunca llegó al servidor', async ({ page }) => {
+  await useOnlyLocalServices(page.context())
+  await register(page, 'Admin', 'descarte-' + randomUUID() + '@example.com')
+  await page.getByRole('button', { name: 'Nueva partida', exact: true }).click()
+  const create = page.getByRole('dialog', { name: 'Nueva partida' })
+  await create.getByLabel('Invitado', { exact: true }).fill('Inicial')
+  await create.getByRole('button', { name: 'Agregar', exact: true }).click()
+  await create.getByRole('button', { name: 'Crear partida', exact: true }).click()
+  const purchases = page.getByRole('button', { name: /^Cancelar compra de/ })
+  await expect(purchases).toHaveCount(2)
+
+  const endpoint = '**/us-central1/createBuyin'
+  await page.route(endpoint, (route) => route.abort('connectionreset'))
+  const player = page.getByLabel('Jugador', { exact: true })
+  const amount = page.getByLabel('Monto (ARS)')
+  const submit = page.locator('#buyin-section').getByRole('button', { name: 'Agregar compra', exact: true })
+  await player.selectOption({ index: 1 })
+  await amount.fill('5000')
+  await submit.click()
+  await expect(page.getByRole('button', { name: /Reintentar compra/ })).toBeVisible()
+  await page.unroute(endpoint)
+
+  await page.reload()
+  await page.getByRole('button', { name: 'Descartar intento' }).click()
+  await page.getByRole('button', { name: 'Volver', exact: true }).click()
+  await expect(page.getByRole('button', { name: /Reintentar compra/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Descartar intento' }).click()
+  await page.getByRole('button', { name: 'Confirmar descarte' }).click()
+  await expect(page.getByRole('button', { name: /Reintentar compra/ })).toHaveCount(0)
+  await expect(purchases).toHaveCount(2)
+
+  await player.selectOption({ index: 1 })
+  await amount.fill('2000')
+  await submit.click()
+  await expect(purchases).toHaveCount(3)
+  await expect(page.getByRole('button', { name: /^Cancelar compra de \$5\.000/ })).toHaveCount(0)
+})
+
+test('conserva sin conexión el historial y las estadísticas de partidas antiguas', async ({ page }) => {
+  const local = /^(?:127\.0\.0\.1|localhost):\d+$/
+  if (!local.test(process.env.FIRESTORE_EMULATOR_HOST) || !local.test(process.env.FIREBASE_AUTH_EMULATOR_HOST)) {
+    throw new Error('Se requieren los emuladores locales de Auth y Firestore')
+  }
+  const requireFunctions = createRequire(new URL('../functions/package.json', import.meta.url))
+  const { initializeApp, deleteApp } = requireFunctions('firebase-admin/app')
+  const { getAuth } = requireFunctions('firebase-admin/auth')
+  const { getFirestore } = requireFunctions('firebase-admin/firestore')
+  const app = initializeApp({ projectId: 'demo-poker-track-e2e' }, randomUUID())
+  try {
+    const email = 'sin-red-' + randomUUID() + '@example.com'
+    await useOnlyLocalServices(page.context())
+    await register(page, 'Sin red', email)
+    const { uid } = await getAuth(app).getUserByEmail(email)
+    const db = getFirestore(app)
+    const session = db.collection('sessions').doc()
+    // Closed before playerResults and location existed.
+    await session.set({
+      name: 'Mesa antigua', status: 'closed', playerIds: [uid], players: [{ userId: uid, displayName: 'Sin red' }],
+      closedAt: new Date('2026-07-15T13:00:00Z'),
+    })
+    await db.collection('buyins').add({ sessionId: session.id, playerId: uid, status: 'confirmed', amount: 2000 })
+    await db.collection('cashouts').add({ sessionId: session.id, playerId: uid, amount: 3000 })
+
+    const card = page.locator('.session-card')
+    const total = page.locator('.stat-card.total')
+    const notice = page.getByText(/Mostramos lo guardado en este dispositivo/)
+    await page.goto('/#/stats')
+    await expect(total).toContainText('$1.000')
+    await page.goto('/#/history')
+    await expect(card).toContainText('+$1.000')
+    await page.getByLabel('Mesa o lugar').selectOption('none')
+    await expect(card).toContainText('Mesa antigua')
+    await page.getByRole('button', { name: 'Limpiar filtros' }).click()
+    await expect(card).toContainText('+$1.000')
+    await expect(notice).toHaveCount(0)
+
+    await page.context().setOffline(true)
+    await expect(notice).toBeVisible({ timeout: 40_000 })
+    await expect(card).toContainText('+$1.000')
+    await page.goto('/#/stats')
+    await expect(total).toContainText('$1.000')
+    await expect(notice).toBeVisible()
+    await page.goto('/#/history')
+    await expect(card).toContainText('+$1.000')
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await page.context().setOffline(false)
+    await expect(notice).toHaveCount(0, { timeout: 40_000 })
+  } finally {
+    await deleteApp(app)
+  }
+})
+
+test('el admin quita a quien no vino, anula una partida creada por error y sale sin conexión', async ({ browser, page, baseURL }) => {
+  const absentName = 'Ausente ' + randomUUID().slice(0, 8)
+  const absentContext = await browser.newContext({ baseURL, serviceWorkers: 'block' })
+  const absent = await absentContext.newPage()
+  await useOnlyLocalServices(absentContext)
+  await useOnlyLocalServices(page.context())
+  await register(absent, absentName, 'ausente-' + randomUUID() + '@example.com')
+  await register(page, 'Admin', 'mesa-' + randomUUID() + '@example.com')
+  await page.getByRole('button', { name: 'Nueva partida', exact: true }).click()
+  const create = page.getByRole('dialog', { name: 'Nueva partida' })
+  await create.getByLabel('Buscar jugador registrado').fill(absentName)
+  await create.getByRole('button', { name: absentName }).click()
+  // The guest is typed but not added: creating the game has to include it.
+  await create.getByLabel('Invitado', { exact: true }).fill('Presente')
+  await create.getByRole('button', { name: 'Crear partida', exact: true }).click()
+  const cards = page.locator('.player-card')
+  const pot = page.getByText('Pozo total').locator('..')
+  await expect(cards).toHaveCount(3)
+  await expect(pot).toContainText('$12.000')
+  await absent.goto(page.url())
+  await expect(absent.locator('.player-card')).toHaveCount(3)
+
+  await page.getByRole('button', { name: 'Quitar jugador', exact: true }).click()
+  const remove = page.getByRole('dialog', { name: 'Quitar jugador' })
+  const absentId = await remove.getByRole('option', { name: new RegExp(absentName) }).getAttribute('value')
+  await remove.getByLabel('Jugador a quitar').selectOption(absentId)
+  await remove.getByRole('button', { name: `Quitar a ${absentName}` }).click()
+  await expect(cards).toHaveCount(2)
+  await expect(cards.filter({ hasText: absentName })).toHaveCount(0)
+  await expect(pot).toContainText('$8.000')
+  await expect(absent.getByText('Ya no participás de esta partida.')).toBeVisible()
+  await expect(absent.locator('.player-card')).toHaveCount(0)
+  await absentContext.close()
+
+  await page.getByRole('button', { name: 'Anular partida', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Anular partida' }).getByRole('button', { name: 'Anular partida' }).click()
+  await expect(page.getByRole('heading', { name: 'Esta partida fue anulada' })).toBeVisible()
+  await page.getByRole('button', { name: 'Volver al inicio' }).click()
+  await expect(page.getByText('No tenés partidas activas')).toBeVisible()
+
+  await page.context().setOffline(true)
+  await page.getByRole('button', { name: 'Salir', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Ingresar', exact: true })).toBeVisible()
+})

@@ -151,7 +151,11 @@ export async function loginWithGoogle() {
 
 export async function logout() {
   try {
-    if (auth.currentUser) await removeDeviceRegistration(auth.currentUser.uid)
+    // Offline writes wait for the connection, so signing out cannot depend on them.
+    if (auth.currentUser) await Promise.race([
+      removeDeviceRegistration(auth.currentUser.uid),
+      new Promise((resolve) => setTimeout(resolve, 3000)),
+    ])
   } finally {
     await signOut(auth)
   }

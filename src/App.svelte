@@ -1,5 +1,5 @@
 <script>
-  import Router from 'svelte-spa-router'
+  import Router, { location } from 'svelte-spa-router'
   import { wrap } from 'svelte-spa-router/wrap'
   import { onAuthChange } from './lib/auth.js'
   import PwaInstall from './components/PwaInstall.svelte'
@@ -73,7 +73,7 @@
   {:else}
   {#key user}
     <Router {routes} />
-    {#if user}
+    {#if user && ['/', '/dashboard'].includes($location)}
       <PwaInstall />
     {/if}
   {/key}
@@ -85,6 +85,6 @@
     justify-content: center;
     align-items: center;
     min-height: 100dvh;
-    color: #888;
+    color: var(--text-secondary);
   }
 </style>

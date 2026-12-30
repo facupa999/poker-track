@@ -1,9 +1,11 @@
 <script>
-  import { pendingCashPayment, recordSettlementCashPayment } from '../lib/services/settlementService.js'
+  import { discardPendingCashPayment, pendingCashPayment, recordSettlementCashPayment } from '../lib/services/settlementService.js'
   import { userFacingError } from '../lib/utils/errors.js'
+  import { formatMoney } from '../lib/utils/format.js'
   import { MAX_CASHOUT_AMOUNT } from '../lib/utils/cashoutAdjustment.js'
   import { playerKey } from '../../functions/sessionPlayers.js'
   import { transferBalances } from '../../functions/settlement.js'
+  import DiscardAttempt from './DiscardAttempt.svelte'
   import Modal from './Modal.svelte'
 
   /** @type {{sessionId: string, closedAtMs: number|null, players: Player[], transfers: Transfer[], currentUserId: string, isAdmin: boolean, disabled?: boolean}} */
@@ -25,8 +27,6 @@
     open = false
   })
 
-  /** @param {number} value */
-  const money = (value) => '$' + value.toLocaleString('es-AR')
   /** @param {Player} player */
   const playerLabel = (player) => player.seatNumber ? `Lugar ${player.seatNumber} · ${player.displayName}` : player.displayName
 
@@ -54,6 +54,12 @@
     open = true
   }
 
+  function discard() {
+    discardPendingCashPayment(sessionId)
+    pending = null
+    error = ''
+  }
+
   /** @param {SubmitEvent} event */
   async function save(event) {
     event.preventDefault()
@@ -69,7 +75,7 @@
     try {
       await recordSettlementCashPayment(payment)
       open = false
-      feedback = `Registraste ${money(payment.amount)} en efectivo.`
+      feedback = `Registraste ${formatMoney(payment.amount)} en efectivo.`
     } catch (cause) {
       if (pendingCashPayment(sessionId)) open = false
       error = userFacingError(cause, 'No se pudo registrar el pago en efectivo')
@@ -82,8 +88,10 @@
 
 {#if pending && !open}
   <form onsubmit={save}>
-    <p role="status">Pago en efectivo sin confirmar por {money(pending.amount)}. Reintentá para verificarlo sin duplicarlo.</p>
+    <p role="status">Pago en efectivo sin confirmar por {formatMoney(pending.amount)}. Reintentá para verificarlo sin duplicarlo.</p>
     <button type="submit" disabled={saving || disabled}>{saving ? 'Verificando…' : 'Reintentar pago en efectivo'}</button>
+    <DiscardAttempt disabled={saving} onDiscard={discard}
+      warning="Revisá antes si el pago ya figura en la liquidación. Descartar solo borra el intento de este dispositivo y no anula un pago registrado." />
   </form>
 {:else if payers.length > 0 && receivers.length > 0}
   <button class="cash-button" onclick={start} {disabled}>Registrar pago en efectivo</button>
@@ -114,7 +122,7 @@
         </select>
         <label for="cash-amount">Monto en pesos</label>
         <input id="cash-amount" type="number" inputmode="numeric" min="1" max={Math.max(1, limit)} step="1" bind:value={amount} aria-describedby={limit > 0 ? 'cash-limit' : undefined} required />
-        {#if limit > 0}<p class="hint" id="cash-limit">Máximo para este pago {money(limit)}</p>{/if}
+        {#if limit > 0}<p class="hint" id="cash-limit">Máximo para este pago: {formatMoney(limit)}</p>{/if}
       </fieldset>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="actions">

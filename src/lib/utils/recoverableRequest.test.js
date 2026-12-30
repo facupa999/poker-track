@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { pendingRequest, sendRecoverableRequest } from './recoverableRequest.js'
+import { discardRequest, pendingRequest, sendRecoverableRequest } from './recoverableRequest.js'
 
 function installStorage() {
   const values = new Map()
@@ -38,6 +38,16 @@ describe('recoverable request', () => {
     await sendRecoverableRequest('cash', pendingRequest('cash'), send)
     expect(send.mock.calls[1][0].requestId).toBe(send.mock.calls[0][0].requestId)
     expect(pendingRequest('cash')).toBeNull()
+  })
+
+  it('starts a new operation after the user discards an unconfirmed attempt', async () => {
+    installStorage()
+    const send = vi.fn().mockRejectedValueOnce({ code: 'functions/unavailable' }).mockResolvedValueOnce('saved')
+    await expect(sendRecoverableRequest('buyin', { amount: 5000 }, send)).rejects.toMatchObject({ code: 'functions/unavailable' })
+    discardRequest('buyin')
+    expect(pendingRequest('buyin')).toBeNull()
+    await expect(sendRecoverableRequest('buyin', { amount: 2000 }, send)).resolves.toBe('saved')
+    expect(send.mock.calls[1][0].requestId).not.toBe(send.mock.calls[0][0].requestId)
   })
 
   it('allows a corrected submission after a definitive rejection', async () => {

@@ -2,13 +2,17 @@
 
 ## Administrador global y propuestas
 
-El rol global usa `globalAdmin: true` en el token de Firebase Authentication. Para asignarlo a la cuenta existente `facundo.pazabella99@gmail.com`, ejecutá desde la raíz con credenciales de Application Default con permiso para administrar Firebase Authentication en el proyecto.
+El rol global usa `globalAdmin: true` en el token de Firebase Authentication. Para asignarlo a una cuenta existente, ejecutá desde la raíz con credenciales de Application Default con permiso para administrar Firebase Authentication en el proyecto. Reemplazá `EMAIL_DE_LA_CUENTA` al ejecutarlo y no guardes el email en el repositorio.
 
 ```powershell
-npm --prefix functions run grant:global-admin -- poker-track-ebb4e
+npm --prefix functions run grant:global-admin -- poker-track-ebb4e 'EMAIL_DE_LA_CUENTA'
 ```
 
 Después de la asignación, la cuenta debe volver a iniciar sesión para recibir el rol. Publicá Functions, Firestore Rules, índices y Hosting juntos. La vista Mesa permite al administrador global consultar partidas activas y cerradas. Las propuestas se envían desde Perfil y el administrador global puede revisar y cambiar su estado en esa misma pantalla.
+
+## Quitar jugadores y anular partidas
+
+`removePlayer` saca de la mesa a quien solo tiene la entrada inicial y marca esa compra como cancelada. `cancelSession` pasa la partida a `status: 'cancelled'` y no borra documentos. Para recuperar una partida anulada por error, cambiá `status` a `active` en su documento desde Firebase Console. Publicá Functions y Hosting juntos: con las Functions anteriores, ambos botones responden con un error.
 
 ## Historial y registro de movimientos
 

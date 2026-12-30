@@ -26,7 +26,7 @@ export function reconcileCashoutAmounts({ amounts, playerIds, expectedTotal, mod
     let available = playerIds.filter((id) => capacities[id] > 0)
     const totalCapacity = available.reduce((sum, id) => sum + capacities[id], 0)
     if (totalCapacity < remaining) {
-      return { ok: false, reason: 'La diferencia supera el límite permitido de los cash-outs' }
+      return { ok: false, reason: 'La diferencia supera el límite permitido por jugador' }
     }
 
     while (remaining > 0) {

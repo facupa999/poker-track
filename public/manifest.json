@@ -1,10 +1,10 @@
 {
-  "name": "Poker Cash Tracker",
-  "short_name": "PokerTrack",
+  "name": "Poker Track",
+  "short_name": "Poker Track",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f5f5f5",
-  "theme_color": "#1a1a2e",
+  "background_color": "#edf3f0",
+  "theme_color": "#103c32",
   "icons": [
     { "src": "/icon-192.png", "type": "image/png", "sizes": "192x192" },
     { "src": "/icon-512.png", "type": "image/png", "sizes": "512x512" }

@@ -3,6 +3,7 @@
   import { replaceCashouts } from '../lib/services/cashoutService.js'
   import { MAX_CASHOUT_AMOUNT, reconcileCashoutAmounts } from '../lib/utils/cashoutAdjustment.js'
   import { userFacingError } from '../lib/utils/errors.js'
+  import { formatMoney, formatSignedMoney } from '../lib/utils/format.js'
   import ClosingProgress from './ClosingProgress.svelte'
 
   /** @type {{sessionId: string, players: Player[], draft?: Cashout[], cashouts?: Cashout[], edits?: Record<string, number|string>, expectedTotal: number, disabled?: boolean, saveDisabled?: boolean, onDone?: () => void}} */
@@ -50,6 +51,8 @@
   }))
   let balanced = $derived(allValid && totalCashouts === expectedTotal)
   let difference = $derived(expectedTotal - totalCashouts)
+  let balanceLabel = $derived(difference > 0 ? `Faltan ${formatMoney(difference)}`
+    : difference < 0 ? `Sobran ${formatMoney(-difference)}` : 'Coincide con el pozo')
   let singleCandidates = $derived(players.filter((player) => {
     const id = playerId(player)
     const amount = Number(amounts[id])
@@ -66,7 +69,7 @@
         mode: resolutionMode,
         playerId: responsiblePlayerId,
       })
-    : { ok: false, reason: 'Completá todos los cash-outs' })
+    : { ok: false, reason: 'Completá las fichas de todos los jugadores' })
   let canSubmit = $derived(allValid && reconciliation.ok)
 
   $effect(() => {
@@ -97,7 +100,7 @@
       await replaceCashouts({ sessionId, amounts: reconciliation.amounts })
       onDone?.()
     } catch (cause) {
-      error = userFacingError(cause, 'No se pudieron guardar los cash-outs')
+      error = userFacingError(cause, 'No se pudieron guardar las fichas finales')
     } finally {
       saving = false
     }
@@ -107,6 +110,10 @@
   function setAmount(id, value) {
     edits = { ...edits, [id]: value }
   }
+
+  function fillMissingWithZero() {
+    edits = { ...edits, ...Object.fromEntries(missingPlayers.map((player) => [playerId(player), '0'])) }
+  }
 </script>
 
 <ClosingProgress step={reviewing ? 2 : 1} />
@@ -114,14 +121,12 @@
   <h3 bind:this={stepHeading} tabindex="-1">{reviewing ? 'Revisá los montos antes de liquidar' : 'Fichas finales de cada jugador'}</h3>
   <p class="hint">{reviewing ? 'Comprobá los importes y resolvé cualquier diferencia con el pozo.' : 'Ingresá el valor en pesos de las fichas de cada jugador, incluido cero.'}</p>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  <div class="balance" class:balanced>
-    <span>Ingresado <strong>${totalCashouts.toLocaleString('es-AR')}</strong></span>
-    <span>Pozo <strong>${expectedTotal.toLocaleString('es-AR')}</strong></span>
+  <div class="balance" class:balanced={difference === 0}>
+    <span>Ingresado <strong>{formatMoney(totalCashouts)}</strong></span>
+    <span>Pozo <strong>{formatMoney(expectedTotal)}</strong></span>
+    <strong class="difference">{balanceLabel}</strong>
   </div>
   {#if reviewing && allValid && !balanced}
-    <p class="difference" role="status">
-      {difference > 0 ? `Faltan $${difference.toLocaleString('es-AR')}` : `Sobran $${Math.abs(difference).toLocaleString('es-AR')}`}
-    </p>
     <fieldset class="resolution">
       <legend>¿Cómo querés resolver la diferencia?</legend>
       <label class="option">
@@ -139,7 +144,7 @@
           {/each}
         </select>
         {#if singleCandidates.length === 0}
-          <p class="resolution-error">Ningún jugador puede absorber toda la diferencia sin dejar un cash-out inválido.</p>
+          <p class="resolution-error">Ningún jugador puede absorber toda la diferencia sin quedar en un monto inválido.</p>
         {/if}
       {/if}
       {#if reconciliation.ok && reconciliation.adjustments.length > 0}
@@ -147,10 +152,10 @@
           <strong>Ajuste que se aplicará</strong>
           {#each reconciliation.adjustments as adjustment}
             {@const player = players.find((item) => playerId(item) === adjustment.id)}
-            <span>{player?.displayName}: {adjustment.amount > 0 ? '+' : '−'}${Math.abs(adjustment.amount).toLocaleString('es-AR')}</span>
+            <span>{player?.displayName}: {formatSignedMoney(adjustment.amount)}</span>
           {/each}
         </div>
-      {:else if !reconciliation.ok}
+      {:else if !reconciliation.ok && resolutionMode}
         <p class="resolution-error">{reconciliation.reason}</p>
       {/if}
     </fieldset>
@@ -159,7 +164,7 @@
     <div class="review-list">
       {#each players as player}
         {@const id = playerId(player)}
-        <div class="review-row"><span>{playerLabel(player)}</span><strong>${Number(reconciliation.ok ? reconciliation.amounts[id] : amounts[id]).toLocaleString('es-AR')}</strong></div>
+        <div class="review-row"><span>{playerLabel(player)}</span><strong>{formatMoney(Number(reconciliation.ok ? reconciliation.amounts[id] : amounts[id]))}</strong></div>
       {/each}
     </div>
     {#if balanced}<p class="ready" role="status">Los montos coinciden con el pozo. Ya podés calcular la liquidación.</p>{/if}
@@ -194,6 +199,11 @@
       />
     </div>
     {/each}
+    {#if difference === 0 && missingPlayers.length > 0}
+      <button type="button" class="edit-amounts" onclick={fillMissingWithZero} disabled={disabled || saving}>
+        Completar con $0 a {missingPlayers.length === 1 ? missingPlayers[0].displayName : `los ${missingPlayers.length} que faltan`}
+      </button>
+    {/if}
   {/if}
   {#if reviewing && saveDisabled && !disabled}
     <p class="hint" id="cashout-save-status" role="status">Podés seguir revisando los montos. Para guardar, esperá que la partida vuelva a estar sincronizada.</p>
@@ -208,14 +218,17 @@
   .cashout-form { min-width: 0; display: flex; flex-direction: column; gap: 0.8rem; padding: 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
   h3 { margin: 0; font-size: 1.04rem; letter-spacing: 0; }
   .hint { margin: 0; overflow-wrap: anywhere; font-size: 0.85rem; color: var(--text-secondary); }
-  .balance { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; padding: 0.65rem; border-radius: var(--radius-sm); background: var(--warning-bg); color: var(--warning-text); }
-  .balance.balanced { background: var(--success-bg); color: var(--success); }
-  .difference { margin: 0; text-align: center; color: var(--warning-text); font-weight: 600; font-size: 0.9rem; }
+  /* Opaque, because the amounts scroll behind it. */
+  .balance { position: sticky; top: 0.5rem; z-index: 2; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.2rem 1rem; padding: 0.65rem 0.75rem; border: 1px solid currentColor; border-radius: var(--radius-sm); background: linear-gradient(var(--warning-bg), var(--warning-bg)) var(--surface); color: var(--warning-text); box-shadow: var(--shadow-sm); }
+  .balance.balanced { background: linear-gradient(var(--success-bg), var(--success-bg)) var(--surface); color: var(--success); }
+  .difference { flex-basis: 100%; text-align: center; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
   .resolution { min-width: 0; display: flex; flex-direction: column; gap: 0.55rem; margin: 0; padding: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
   .resolution legend { padding: 0 0.25rem; font-size: 0.9rem; font-weight: 700; }
-  .option { display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; }
-  .option input { margin: 0; }
-  .resolution select { width: 100%; padding: 0.55rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
+  .option { display: flex; align-items: center; gap: 0.6rem; min-height: 46px; padding: 0.4rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 0.92rem; cursor: pointer; }
+  .option:has(input:checked) { border-color: var(--link); background: var(--success-bg); }
+  .option:has(input:disabled) { opacity: 0.55; cursor: not-allowed; }
+  .option input { width: 20px; height: 20px; margin: 0; accent-color: var(--link); }
+  .resolution select { width: 100%; min-height: 44px; padding: 0.55rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
   .preview { min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 0.2rem; padding: 0.55rem; border-radius: var(--radius-sm); background: var(--surface-alt); font-size: 0.85rem; }
   .resolution-error { margin: 0; color: var(--danger); font-size: 0.85rem; }
   .field { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }

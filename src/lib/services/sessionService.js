@@ -11,7 +11,7 @@ import {
   limit,
 } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
-import { pendingRequest, sendRecoverableRequest } from '../utils/recoverableRequest.js'
+import { discardRequest, pendingRequest, sendRecoverableRequest } from '../utils/recoverableRequest.js'
 
 const col = collection(db, 'sessions')
 
@@ -19,6 +19,10 @@ const creationKey = () => `pokertrack:create-session:${auth.currentUser?.uid}`
 
 export function getPendingSessionCreation() {
   return pendingRequest(creationKey())
+}
+
+export function discardPendingSessionCreation() {
+  discardRequest(creationKey())
 }
 
 /** @param {{hostName: string, groupName: string, players: Player[], preparationMs: number}} data */
@@ -41,10 +45,25 @@ export function pendingPlayers(sessionId) {
   return pendingRequest(playersKey(sessionId))?.players ?? null
 }
 
+/** @param {string} sessionId */
+export function discardPendingPlayers(sessionId) {
+  discardRequest(playersKey(sessionId))
+}
+
 /** @param {{sessionId: string, players: Player[]}} options */
 export async function addPlayersToSession({ sessionId, players }) {
   const result = await sendRecoverableRequest(playersKey(sessionId), { sessionId, players }, httpsCallable(functions, 'addPlayersToSession'))
   return /** @type {{ added: { playerId: string, seatNumber: number }[] }} */ (result.data).added
+}
+
+/** @param {{sessionId: string, playerId: string}} options */
+export async function removePlayer({ sessionId, playerId }) {
+  await httpsCallable(functions, 'removePlayer')({ sessionId, playerId })
+}
+
+/** @param {string} sessionId */
+export async function cancelSession(sessionId) {
+  await httpsCallable(functions, 'cancelSession')({ sessionId })
 }
 
 /** @param {{sessionId: string, newAdminId: string}} options */
@@ -85,9 +104,8 @@ function activeSessionsQuery(userId) {
 }
 
 /** @param {string} userId */
-export async function getHistory(userId) {
-  const q = historyQuery(userId)
-  const snap = await getDocs(q)
+export async function getRecentSessions(userId, resultLimit = 10) {
+  const snap = await getDocs(query(historyQuery(userId), limit(resultLimit)))
   return snap.docs.map((d) => /** @type {PokerSession} */ ({ ...d.data(), id: d.id }))
 }
 

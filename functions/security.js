@@ -6,6 +6,8 @@ export const RATE_LIMITS = Object.freeze({
   createInviteLink: { limit: 30, windowMs: 60 * 60 * 1000 },
   joinFromInvite: { limit: 30, windowMs: 60 * 60 * 1000 },
   addPlayersToSession: { limit: 30, windowMs: 60 * 60 * 1000 },
+  removePlayer: { limit: 30, windowMs: 60 * 60 * 1000 },
+  cancelSession: { limit: 10, windowMs: 60 * 60 * 1000 },
   createBuyin: { limit: 60, windowMs: 60 * 60 * 1000 },
   resolveBuyin: { limit: 120, windowMs: 60 * 60 * 1000 },
   cancelBuyin: { limit: 60, windowMs: 60 * 60 * 1000 },

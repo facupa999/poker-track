@@ -1,16 +1,16 @@
 <script>
-  let { step = 1, complete = false } = $props()
+  let { step = 1 } = $props()
   const steps = ['Cargar fichas', 'Revisar montos', 'Cerrar partida']
 </script>
 
 <nav aria-label="Progreso del cierre" class="closing-progress">
-  <p role="status">{complete ? 'Partida cerrada' : `Cierre en curso · Paso ${step} de 3`}</p>
+  <p role="status">Cierre en curso · Paso {step} de 3</p>
   <ol>
     {#each steps as label, index}
-      <li class:current={!complete && step === index + 1} class:done={complete || step > index + 1} aria-current={!complete && step === index + 1 ? 'step' : undefined}>
-        <span aria-hidden="true">{complete || step > index + 1 ? '✓' : index + 1}</span>
+      <li class:current={step === index + 1} class:done={step > index + 1} aria-current={step === index + 1 ? 'step' : undefined}>
+        <span aria-hidden="true">{step > index + 1 ? '✓' : index + 1}</span>
         {label}
-        {#if complete || step > index + 1}<span class="sr-only">completado</span>{/if}
+        {#if step > index + 1}<span class="sr-only">completado</span>{/if}
       </li>
     {/each}
   </ol>

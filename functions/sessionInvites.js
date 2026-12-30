@@ -26,8 +26,11 @@ export async function createSessionInvite(db, actor, sessionId, guestId) {
     if (guestId == null && !isSessionOpenForPlay(session)) {
       throw new HttpsError('failed-precondition', 'La partida tiene que estar en juego para sumar jugadores')
     }
-    if (guestId != null && !session.players.some((player) => !player.userId && playerKey(player) === guestId)) {
-      throw new HttpsError('invalid-argument', 'Elegí un invitado de esta partida')
+    if (guestId != null) {
+      const seats = session.players.filter((player) => playerKey(player) === guestId)
+      if (!seats.some((player) => !player.userId)) throw new HttpsError('invalid-argument', 'Elegí un invitado de esta partida')
+      // Legacy guests with the same name share their movements.
+      if (seats.length > 1) throw new HttpsError('failed-precondition', 'Hay más de un invitado con ese nombre y no se pueden separar sus movimientos')
     }
     transaction.create(inviteRef(db, token), {
       sessionId, guestId: guestId ?? null, expiresAt,
@@ -49,6 +52,7 @@ export async function redeemSessionInvite(db, player, token) {
     const sessionRef = db.collection('sessions').doc(invite.sessionId)
     const session = (await transaction.get(sessionRef)).data()
     if (!session) throw new HttpsError('not-found', 'La partida no existe')
+    if (session.status === 'cancelled') throw new HttpsError('failed-precondition', 'La partida fue anulada')
 
     const joined = session.players.some((item) => item.userId === player.userId)
     if (invite.guestId != null) {

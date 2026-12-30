@@ -46,7 +46,7 @@
 
 <style>
   .export { display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap; margin-block: 0.6rem 1rem; }
-  button { min-height: 44px; padding: 0.55rem 0.8rem; color: var(--link); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+  button { min-height: 44px; padding: 0.55rem 0.8rem; color: var(--link); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 0.85rem; font-weight: 650; }
   span { font-size: 0.8rem; color: var(--text-secondary); }
   .error { color: var(--danger); }
 </style>

@@ -27,7 +27,7 @@ import {
   playerState,
   shouldNotifyAdminAddedBuyin,
 } from './finance.js'
-import { assignRandomSeats, insertAtRandomSeats, playerKey } from './sessionPlayers.js'
+import { assignRandomSeats, hasOnlyInitialEntry, insertAtRandomSeats, playerKey } from './sessionPlayers.js'
 import {
   RATE_LIMITS,
   canonicalDisplayName,
@@ -37,7 +37,7 @@ import {
   stableDocumentId,
 } from './security.js'
 import { calculateTransfers, settlementValidationError, transferBalances, transfersForBalances } from './settlement.js'
-import { recordActivity, activityPlayer, canUpdateSettlement } from './activity.js'
+import { recordActivity, activityPlayer, actorName, canUpdateSettlement } from './activity.js'
 import { indexClosedSession, removeClosedSession, prepareResultIndex } from './resultIndex.js'
 import { summarizeSessionPlayers } from './playerResults.js'
 import { createSessionInvite, redeemSessionInvite } from './sessionInvites.js'
@@ -119,6 +119,7 @@ function assertCurrentAdmin(session, actor, message = 'Solo el admin puede reali
 }
 
 function assertSessionOpenForPlay(session) {
+  if (session.status === 'cancelled') throw new HttpsError('failed-precondition', 'La partida fue anulada')
   if (!isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
   if (sessionStage(session) !== 'active') {
     throw new HttpsError('failed-precondition', 'La partida está en proceso de cierre')
@@ -361,7 +362,8 @@ export const createInviteLink = onCall(CALLABLE_OPTIONS, async (request) => {
   await protectCallable(request, 'createInviteLink')
   const sessionId = validateSessionId(request.data?.sessionId)
   const guestId = request.data?.guestId
-  if (guestId != null && !isValidDocumentId(guestId)) throw new HttpsError('invalid-argument', 'El asiento no es válido')
+  // The earliest guests have no ID: their key is their display name.
+  if (guestId != null && (typeof guestId !== 'string' || !guestId.trim() || guestId.length > 200)) throw new HttpsError('invalid-argument', 'El asiento no es válido')
   return createSessionInvite(db, request.auth, sessionId, guestId)
 })
 
@@ -424,6 +426,92 @@ export const addPlayersToSession = onCall(CALLABLE_OPTIONS, async (request) => {
     }
     saveRequestReceipt(transaction, receipt, result)
     return result
+  })
+})
+
+export const removePlayer = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'removePlayer')
+  const sessionId = validateSessionId(request.data?.sessionId)
+  const playerId = request.data?.playerId
+  if (typeof playerId !== 'string' || !playerId || playerId.length > 200) {
+    throw new HttpsError('invalid-argument', 'El jugador no es válido')
+  }
+  const sessionRef = db.collection('sessions').doc(sessionId)
+  const movementQueries = ['buyins', 'earlyExits', 'advancePayments']
+    .map((name) => db.collection(name).where('sessionId', '==', sessionId))
+  return db.runTransaction(async (transaction) => {
+    const [sessionSnap, buyinsSnap, exitsSnap, paymentsSnap] = await Promise.all([
+      transaction.get(sessionRef),
+      ...movementQueries.map((query) => transaction.get(query)),
+    ])
+    if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
+    const session = sessionSnap.data()
+    assertCurrentAdmin(session, request.auth, 'Solo el admin puede quitar jugadores')
+    assertSessionOpenForPlay(session)
+    const players = session.players.filter((player) => playerKey(player) !== playerId)
+    if (players.length === session.players.length) throw new HttpsError('not-found', 'El jugador ya no está en la mesa')
+    // Legacy guests with the same name share their movements.
+    if (session.players.length - players.length > 1) {
+      throw new HttpsError('failed-precondition', 'Hay más de un jugador con ese nombre y no se pueden separar sus movimientos')
+    }
+    if (playerId === currentAdminId(session)) {
+      throw new HttpsError('failed-precondition', 'Transferí el rol de admin antes de salir de la mesa')
+    }
+    if (players.length < 2) throw new HttpsError('failed-precondition', 'La partida necesita al menos dos jugadores')
+    const [buyins, exits, payments] = [buyinsSnap, exitsSnap, paymentsSnap].map((snapshot) => snapshot.docs.map((doc) => doc.data()))
+    if (!hasOnlyInitialEntry(playerId, buyins, exits, payments)) {
+      throw new HttpsError('failed-precondition', 'El jugador ya tiene movimientos. Registrá una salida anticipada')
+    }
+
+    const reason = 'No participó de la partida'
+    for (const doc of buyinsSnap.docs) {
+      const buyin = doc.data()
+      if (buyin.playerId !== playerId || buyin.status !== 'confirmed') continue
+      transaction.update(doc.ref, {
+        status: 'cancelled', cancelReason: reason, cancellationRequest: FieldValue.delete(),
+        cancelledAt: FieldValue.serverTimestamp(), cancelledBy: request.auth.uid,
+      })
+      recordActivity(transaction, sessionRef, session, request.auth.uid, 'buyin_cancelled',
+        { ...activityPlayer(session, playerId), amount: buyin.amount, reason }, doc.id)
+    }
+    transaction.update(sessionRef, {
+      players,
+      playerIds: players.filter((player) => player.userId).map((player) => player.userId),
+      playerKeys: players.map(playerKey),
+      ...(session.cashoutDraft ? { cashoutDraft: session.cashoutDraft.filter((item) => item.playerId !== playerId) } : {}),
+    })
+    recordActivity(transaction, sessionRef, session, request.auth.uid, 'player_removed', activityPlayer(session, playerId), playerId)
+    return { playerId }
+  })
+})
+
+// The records stay in the database, but the game leaves the lists, the history and the results.
+export const cancelSession = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'cancelSession')
+  const sessionId = validateSessionId(request.data?.sessionId)
+  const sessionRef = db.collection('sessions').doc(sessionId)
+  const accountQueries = ['earlyExits', 'advancePayments']
+    .map((name) => db.collection(name).where('sessionId', '==', sessionId))
+  return db.runTransaction(async (transaction) => {
+    const [sessionSnap, ...accountSnaps] = await Promise.all([
+      transaction.get(sessionRef),
+      ...accountQueries.map((query) => transaction.get(query)),
+    ])
+    if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
+    const session = sessionSnap.data()
+    assertCurrentAdmin(session, request.auth, 'Solo el admin puede anular la partida')
+    if (session.status === 'cancelled') return { status: 'cancelled' }
+    assertSessionOpenForPlay(session)
+    if (accountSnaps.some((snapshot) => snapshot.docs.some((doc) => ['pending', 'confirmed'].includes(doc.data().status)))) {
+      throw new HttpsError('failed-precondition', 'La partida ya tiene salidas o pagos registrados. Cerrala para no perder esas cuentas')
+    }
+    transaction.update(sessionRef, {
+      status: 'cancelled',
+      cancelledAt: FieldValue.serverTimestamp(),
+      cancelledBy: request.auth.uid,
+    })
+    recordActivity(transaction, sessionRef, session, request.auth.uid, 'session_cancelled')
+    return { status: 'cancelled' }
   })
 })
 
@@ -1128,15 +1216,15 @@ export const replaceCashouts = onCall(CALLABLE_OPTIONS, async (request) => {
     ])
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
-    assertCurrentAdmin(session, request.auth, 'Solo el admin puede guardar cash-outs')
+    assertCurrentAdmin(session, request.auth, 'Solo el admin puede guardar las fichas finales')
     if (session.status !== 'active') throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
     if (sessionStage(session) !== 'cashout') {
-      throw new HttpsError('failed-precondition', 'Iniciá el cierre antes de guardar los cash-outs')
+      throw new HttpsError('failed-precondition', 'Iniciá el cierre antes de guardar las fichas finales')
     }
 
     const activePlayers = (session.players || []).filter((player) => playerState(player) === 'active')
     const normalized = normalizeCashoutAmounts(activePlayers, request.data?.amounts)
-    if (!normalized) throw new HttpsError('invalid-argument', 'Los cash-outs contienen valores inválidos o jugadores desconocidos')
+    if (!normalized) throw new HttpsError('invalid-argument', 'Las fichas finales contienen valores inválidos o jugadores desconocidos')
     const confirmedTotal = buyinsSnap.docs
       .map((item) => item.data())
       .reduce((sum, buyin) => sum + confirmedContribution(buyin), 0)
@@ -1145,7 +1233,7 @@ export const replaceCashouts = onCall(CALLABLE_OPTIONS, async (request) => {
       .map((item) => item.data())
       .reduce((sum, exit) => sum + (isCurrentExit(exit) ? exit.cashoutAmount : 0), 0)
     if (confirmedTotal !== cashoutTotal + earlyCashoutTotal) {
-      throw new HttpsError('failed-precondition', 'El total de cash-outs debe coincidir con el pozo confirmado')
+      throw new HttpsError('failed-precondition', 'El total de fichas debe coincidir con el pozo confirmado')
     }
 
     const targetIds = new Set(normalized.map((cashout) => cashoutDocumentId(sessionId, cashout.playerId)))
@@ -1202,7 +1290,7 @@ export const notifyAdminAddedBuyin = onDocumentCreated({
   if (!shouldNotifyAdminAddedBuyin(buyin, session)) return
   await notifyUser(buyin.playerId, {
     title: 'Compra agregada',
-    body: `${session.adminDisplayName || 'El admin'} agregó una compra de $${buyin.amount.toLocaleString('es-AR')} ARS en ${session.name}`,
+    body: `${actorName(session, buyin.addedBy)} agregó una compra de $${buyin.amount.toLocaleString('es-AR')} ARS en ${session.name}`,
   }, { sessionId: buyin.sessionId, buyinId: event.params.buyinId, type: 'buyin-admin-added' })
 })
 
@@ -1344,7 +1432,7 @@ async function finalizeSessionRequest(request) {
     }
     if (!isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
     if (sessionStage(session) !== 'settlement') {
-      throw new HttpsError('failed-precondition', 'Completá los cash-outs antes de cerrar la partida')
+      throw new HttpsError('failed-precondition', 'Completá las fichas finales antes de cerrar la partida')
     }
 
     const [buyinsSnap, cashoutsSnap, exitsSnap, paymentsSnap] = await Promise.all([

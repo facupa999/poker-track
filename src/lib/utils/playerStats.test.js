@@ -63,6 +63,6 @@ describe('resultados e historial', () => {
       closedAt: at('2026-09-08T02:00:00Z'), sessionName: 'Partida, "A"', groupName: '+Viernes',
       sessionLocation: 'Línea\n2', buyins: 4000, cashouts: 1000, net: -3000,
     }])
-    expect(csv).toContain(`"2026-09-07","Partida, ""A""","'+Viernes","Línea\n2","4000","1000","-3000"`)
+    expect(csv).toContain(`"2026-09-07";"Partida, ""A""";"'+Viernes";"Línea\n2";"4000";"1000";"-3000"`)
   })
 })

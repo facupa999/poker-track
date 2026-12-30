@@ -2,9 +2,10 @@
   import { push } from 'svelte-spa-router'
   import { requireUser } from '../lib/auth.js'
   import { listenPlayerResults } from '../lib/services/statsService.js'
-  import { sessionDateKey } from '../lib/utils/playerStats.js'
+  import { formatDay, formatMoney, formatSignedMoney } from '../lib/utils/format.js'
   import ResultFilters from '../components/ResultFilters.svelte'
   import ResultDownloadButton from '../components/ResultDownloadButton.svelte'
+  import CachedNotice from '../components/CachedNotice.svelte'
   import MobileNav from '../components/MobileNav.svelte'
   import { userFacingError } from '../lib/utils/errors.js'
 
@@ -15,6 +16,7 @@
   let retryVersion = $state(0)
   let visible = $state(25)
   let hasMore = $state(false)
+  let fromCache = $state(false)
   let loadingMore = $state(false)
   let from = $state('')
   let to = $state('')
@@ -37,7 +39,8 @@
     if (invalidDates) return
     return listenPlayerResults(requireUser().uid, filters, (page) => {
       sessions = page.rows
-      hasMore = Boolean(page.cursor)
+      hasMore = page.hasMore
+      fromCache = page.fromCache
       loading = false
       loadingMore = false
       loadError = ''
@@ -62,24 +65,27 @@
         <p>{loadError}</p>
         <button onclick={() => retryVersion++}>Reintentar</button>
       </div>
-    {:else if loading}
+    {/if}
+    {#if fromCache && !loadError && !loading && !invalidDates}<CachedNotice />{/if}
+    {#if loading}
       <p class="status" role="status">Cargando historial…</p>
     {:else if sessions.length === 0 && !invalidDates}
-      <p class="status" role="status">{from || to || table ? 'No hay partidas para estos filtros.' : 'Todavía no hay partidas cerradas.'}</p>
+      {#if !loadError}<p class="status" role="status">{fromCache ? 'No hay partidas guardadas en este dispositivo.' : from || to || table ? 'No hay partidas para estos filtros.' : 'Todavía no hay partidas cerradas.'}</p>{/if}
     {:else if !invalidDates}
-      <ResultDownloadButton {filters} />
-      <p class="result-count" role="status">{hasMore ? 'Mostrando ' : ''}{sessions.length} partida{sessions.length === 1 ? '' : 's'}</p>
+      <div class="list-heading">
+        <p class="result-count" role="status">{hasMore ? 'Mostrando ' : ''}{sessions.length} partida{sessions.length === 1 ? '' : 's'}</p>
+        <ResultDownloadButton {filters} />
+      </div>
       <div class="session-list">
         {#each sessions as s (s.sessionId)}
           <button class="session-card" onclick={() => push(`/session/${s.sessionId}`)}>
             <span class="card-name">{s.sessionName}</span>
-            {#if s.groupName}<span class="card-location">{s.groupName}</span>{/if}
-            {#if s.sessionLocation}<span class="card-location">{s.sessionLocation}</span>{/if}
+            {#if s.sessionLocation || s.groupName}<span class="card-location">{[s.sessionLocation, s.groupName].filter(Boolean).join(' · ')}</span>{/if}
             <span class="card-meta">
-              {s.players} jugadores · Cierre: {sessionDateKey(s.closedAt) || 'Fecha no registrada'}
+              {s.players} jugadores · Cierre: {formatDay(s.closedAt) || 'Fecha no registrada'}
             </span>
-            <span class="result" class:positive={s.net > 0} class:negative={s.net < 0}>Tu resultado: {s.net > 0 ? '+' : s.net < 0 ? '−' : ''}${Math.abs(s.net).toLocaleString('es-AR')}</span>
-            <span class="card-meta">Compras: ${s.buyins.toLocaleString('es-AR')} · Fichas al salir: ${s.cashouts.toLocaleString('es-AR')}</span>
+            <span class="result" class:positive={s.net > 0} class:negative={s.net < 0}>Tu resultado: {formatSignedMoney(s.net)}</span>
+            <span class="card-meta">Compras: {formatMoney(s.buyins)} · Fichas al salir: {formatMoney(s.cashouts)}</span>
           </button>
         {/each}
       </div>
@@ -157,7 +163,8 @@
   .result { margin-top: 0.3rem; font-size: 1.12rem; font-weight: 750; font-variant-numeric: tabular-nums; }
   .positive { color: var(--success); }
   .negative { color: var(--danger); }
-  .result-count { margin: 0 0 0.75rem; color: var(--text-secondary); font-size: 0.85rem; }
+  .list-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 0.75rem; }
+  .result-count { margin: 0; color: var(--text-secondary); font-size: 0.85rem; }
 
   @media (max-width: 720px) {
     .layout { padding-bottom: calc(4.8rem + var(--safe-b)); }

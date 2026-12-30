@@ -11,6 +11,11 @@ export function pendingRequest(key) {
   return readDraft(key)?.data ?? null
 }
 
+/** Forgets the local attempt; it does not undo a request the server already saved. @param {string} key */
+export function discardRequest(key) {
+  writeDraft(key, null)
+}
+
 /** @template {object} T, R @param {string} key @param {T} data @param {(request: T & {requestId: string}) => Promise<R>} send */
 export async function sendRecoverableRequest(key, data, send) {
   const saved = readDraft(key)

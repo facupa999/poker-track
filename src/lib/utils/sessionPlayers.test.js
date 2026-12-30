@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assignRandomSeats, insertAtRandomSeats } from '../../../functions/sessionPlayers.js'
+import { assignRandomSeats, hasOnlyInitialEntry, insertAtRandomSeats } from '../../../functions/sessionPlayers.js'
 
 const players = [
   { userId: 'ana', displayName: 'Ana' },
@@ -24,5 +24,27 @@ describe('lugares de la mesa', () => {
 
     expect(seated.map((player) => player.displayName)).toEqual(['Ana', 'Caro', 'Beto'])
     expect(seated.map((player) => player.seatNumber)).toEqual([1, 2, 3])
+  })
+})
+
+describe('quitar a quien no jugó', () => {
+  const initial = { playerId: 'ana', amount: 4000, status: 'confirmed', isInitial: true }
+  const rebuy = { playerId: 'ana', amount: 2000, status: 'confirmed' }
+  const exit = { playerId: 'ana', cashoutAmount: 1000, status: 'confirmed' }
+  const payment = { fromPlayerId: 'beto', toPlayerId: 'ana', amount: 1000, status: 'confirmed' }
+
+  it('lo permite con la entrada inicial y con movimientos que ya no cuentan', () => {
+    expect(hasOnlyInitialEntry('ana', [initial], [], [])).toBe(true)
+    expect(hasOnlyInitialEntry('ana', [initial, { ...rebuy, status: 'cancelled' }, { ...rebuy, playerId: 'beto' }],
+      [{ ...exit, status: 'rejected' }], [{ ...payment, status: 'cancelled' }])).toBe(true)
+    expect(hasOnlyInitialEntry('ana', [], [], [])).toBe(true)
+  })
+
+  it('lo impide si recompró, salió o participa de un pago', () => {
+    expect(hasOnlyInitialEntry('ana', [initial, rebuy], [], [])).toBe(false)
+    expect(hasOnlyInitialEntry('ana', [initial, { ...rebuy, status: 'pending' }], [], [])).toBe(false)
+    expect(hasOnlyInitialEntry('ana', [initial], [exit], [])).toBe(false)
+    expect(hasOnlyInitialEntry('ana', [initial], [{ ...exit, status: 'superseded' }], [])).toBe(false)
+    expect(hasOnlyInitialEntry('ana', [initial], [], [payment])).toBe(false)
   })
 })

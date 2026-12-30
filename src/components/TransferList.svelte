@@ -4,6 +4,7 @@
   import { getSettlementAlias } from '../lib/services/settlementAliasService.js'
   import { personalTransfers, summarizeTransfers, transferSummaryText } from '../lib/utils/transferSummary.js'
   import { userFacingError } from '../lib/utils/errors.js'
+  import { formatMoney } from '../lib/utils/format.js'
   import SettlementAliasForm from './SettlementAliasForm.svelte'
 
   /** @type {{sessionId: string, transfers: DisplayTransfer[], currentUserId: string, isAdmin: boolean, disabled?: boolean, preliminary?: boolean, syncing?: boolean, sessionName?: string, cashAction?: import('svelte').Snippet}} */
@@ -22,8 +23,6 @@
   let alias = $state('')
   let aliasError = $state('')
   let loadingAlias = $state(false)
-  /** @param {number} amount */
-  const money = (amount) => '$' + Number(amount).toLocaleString('es-AR')
   let scope = $derived(scopeOverride ?? (isAdmin ? 'all' : 'mine'))
   let mine = $derived(personalTransfers(transfers, currentUserId))
   let pendingMine = $derived(mine.filter((transfer) => transfer.status !== 'paid'))
@@ -31,8 +30,10 @@
   let toReceive = $derived(pendingMine.filter((transfer) => transfer.to === currentUserId).reduce((sum, transfer) => sum + transfer.amount, 0))
   let totals = $derived(summarizeTransfers(transfers))
   let scoped = $derived(scope === 'mine' ? mine : transfers)
-  let pending = $derived(statusFilter === 'paid' ? [] : scoped.filter((transfer) => transfer.status !== 'paid'))
-  let paid = $derived(statusFilter === 'pending' ? [] : scoped.filter((transfer) => transfer.status === 'paid'))
+  let canFilterStatus = $derived(!preliminary && totals.paidCount > 0 && totals.pendingCount > 0)
+  let status = $derived(canFilterStatus ? statusFilter : 'all')
+  let pending = $derived(status === 'paid' ? [] : scoped.filter((transfer) => transfer.status !== 'paid'))
+  let paid = $derived(status === 'pending' ? [] : scoped.filter((transfer) => transfer.status === 'paid'))
   let shareText = $derived(transferSummaryText({ transfers: shareScope === 'mine' ? mine : transfers, sessionName, preliminary }))
 
   /** @param {string} text @param {string} message */
@@ -122,12 +123,12 @@
         </div>
         <div class="payment-meta">
           <div class="payment-value">
-            <strong class="amount">{money(t.amount)}</strong>
+            <strong class="amount">{formatMoney(t.amount)}</strong>
             {#if t.status === 'paid' && t.method === 'cash'}
               <span class="cash-label"><Banknote size={15} aria-hidden="true" /> Efectivo</span>
             {/if}
           </div>
-          <button class="icon-button" onclick={() => copy(String(t.amount), `Importe copiado: ${money(t.amount)}.`)} aria-label={`Copiar importe de ${fromName} a ${toName}`} title="Copiar importe"><Copy size={17} aria-hidden="true" /></button>
+          <button class="icon-button" onclick={() => copy(String(t.amount), `Importe copiado: ${formatMoney(t.amount)}.`)} aria-label={`Copiar importe de ${fromName} a ${toName}`} title="Copiar importe"><Copy size={17} aria-hidden="true" /></button>
         </div>
         {#if canViewAlias}
           <div class="payment-alias">
@@ -146,7 +147,7 @@
                   <p class="error" role="alert">{aliasError}</p>
                 {:else if alias}
                   <p role="status">Alias de cobro <strong>{alias}</strong></p>
-                  <button class="secondary" onclick={() => copy(`Alias: ${alias}\nImporte: ${money(t.amount)}`, 'Alias e importe copiados.', true)} disabled={disabled}>Copiar alias e importe</button>
+                  <button class="secondary" onclick={() => copy(`Alias: ${alias}\nImporte: ${formatMoney(t.amount)}`, 'Alias e importe copiados.', true)} disabled={disabled}>Copiar alias e importe</button>
                 {:else}
                   <p role="status">El receptor todavía no compartió un alias para esta partida.</p>
                 {/if}
@@ -180,14 +181,6 @@
   <div class="toolbar">
     <h3 id="payments-title">{preliminary ? 'Liquidación preliminar' : 'Liquidación final'}</h3>
   </div>
-  {#if !preliminary}
-    <div class="payment-tools">
-      {#if mine.some((transfer) => transfer.to === currentUserId)}
-        <SettlementAliasForm {sessionId} disabled={disabled || syncing} />
-      {/if}
-      {@render cashAction?.()}
-    </div>
-  {/if}
   {#if syncing}
     <p class="empty" role="status">Sincronizando la liquidación final…</p>
   {:else}
@@ -195,7 +188,7 @@
     <div class="overview" aria-live="polite">
       <div class="table-progress">
         <span>{preliminary ? 'Total a liquidar' : totals.pendingCount ? 'Pendiente en la mesa' : 'Mesa saldada'}</span>
-        <strong>{money(totals.pendingAmount)}</strong>
+        <strong>{formatMoney(totals.pendingAmount)}</strong>
         {#if !preliminary && totals.totalCount > 0}
           <progress value={totals.paidCount} max={totals.totalCount} aria-label="Pagos completados de la mesa"></progress>
           <small>{totals.paidCount} de {totals.totalCount} pagos registrados</small>
@@ -204,15 +197,24 @@
       <div class="personal-totals">
         <div class="personal-total debit">
           <span><ArrowUpRight size={18} aria-hidden="true" />{preliminary ? 'Pagarías' : 'Te falta pagar'}</span>
-          <strong>{money(toPay)}</strong>
+          <strong>{formatMoney(toPay)}</strong>
         </div>
         <div class="personal-total credit">
           <span><ArrowDownLeft size={18} aria-hidden="true" />{preliminary ? 'Recibirías' : 'Te falta recibir'}</span>
-          <strong>{money(toReceive)}</strong>
+          <strong>{formatMoney(toReceive)}</strong>
         </div>
       </div>
     </div>
-
+  {/if}
+  {#if !preliminary}
+    <div class="payment-tools">
+      {#if pendingMine.some((transfer) => transfer.to === currentUserId)}
+        <SettlementAliasForm {sessionId} userId={currentUserId} disabled={disabled || syncing} />
+      {/if}
+      {@render cashAction?.()}
+    </div>
+  {/if}
+  {#if !syncing}
     {#if transfers.length > 0}
       <div class="payment-filters">
         <fieldset class="scope" disabled={Boolean(busyId)}>
@@ -220,7 +222,7 @@
           <label class:active={scope === 'mine'}><input type="radio" name="payment-scope" value="mine" checked={scope === 'mine'} onchange={() => { scopeOverride = 'mine'; confirmingId = '' }} />Mis pagos y cobros</label>
           <label class:active={scope === 'all'}><input type="radio" name="payment-scope" value="all" checked={scope === 'all'} onchange={() => { scopeOverride = 'all'; confirmingId = '' }} />Toda la mesa</label>
         </fieldset>
-        {#if !preliminary}
+        {#if canFilterStatus}
           <select aria-label="Estado de pagos" bind:value={statusFilter} onchange={() => confirmingId = ''} disabled={Boolean(busyId)}>
             <option value="all">Todos los estados</option>
             <option value="pending">Pendientes</option>
@@ -265,7 +267,7 @@
 <style>
   .transfer-list { padding-block: 0.75rem; }
   .toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.65rem 1rem; margin-bottom: 0.85rem; }
-  .payment-tools { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.7rem; }
+  .payment-tools { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.85rem; }
   h3 { margin: 0; font-size: clamp(1.3rem, 4vw, 1.65rem); line-height: 1.2; letter-spacing: -0.035em; }
   .preview-note { margin-bottom: 0.75rem; padding: 0.65rem 0.8rem; background: var(--warning-bg); color: var(--warning-text); border-radius: var(--radius-sm); font-size: 0.85rem; }
   .overview { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr); gap: 0.65rem; }
@@ -302,7 +304,7 @@
   .transfer-rows { list-style: none; display: grid; gap: 0.55rem; }
   .transfer { display: grid; grid-template-columns: minmax(0, 1fr) 11.5rem; grid-template-areas: 'route amount'; align-items: center; gap: 0.35rem 1.1rem; padding: 0.8rem 0.9rem; border: 1px solid var(--border); border-inline-start: 3px solid var(--warning); border-radius: var(--radius); background: var(--surface); }
   .transfer.actionable { grid-template-areas: 'route amount' 'route action'; }
-  .transfer.has-alias { grid-template-areas: 'route amount' 'alias alias' 'action action'; }
+  .transfer.has-alias { grid-template-areas: 'route amount' 'alias action'; align-items: start; }
   .transfer.paid { border-inline-start-color: var(--success); }
   .payment-route { grid-area: route; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0.65rem; min-width: 0; }
   .player { display: flex; flex-direction: column; align-self: stretch; gap: 0.18rem; min-width: 0; }
@@ -364,6 +366,7 @@
     .payment-actions { padding-top: 0.35rem; border-top: 1px solid var(--border); }
   }
   @media (max-width: 620px) {
-    .transfer.has-alias { grid-template-areas: 'route route' 'amount amount' 'alias alias' 'action action'; }
+    .transfer.has-alias { grid-template-areas: 'route route' 'amount action' 'alias alias'; align-items: center; }
+    .transfer.has-alias.confirming { grid-template-areas: 'route route' 'amount amount' 'alias alias' 'action action'; }
   }
 </style>

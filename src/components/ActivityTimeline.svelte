@@ -1,7 +1,7 @@
 <script>
   import { listenActivity } from '../lib/services/activityService.js'
   import { buildActivity, activityCategory, activityTitle, activityDescription } from '../lib/utils/activity.js'
-  import { timestampMillis } from '../lib/utils/playerStats.js'
+  import { formatDateTime, formatMoney } from '../lib/utils/format.js'
   let { session, buyins, cashouts, earlyExits, advancePayments, settlements } = $props()
   let open = $state(false)
   /** @type {ActivityEvent[]} */
@@ -26,13 +26,6 @@
       loading = false
     })
   })
-  /** @param {DateValue} value */
-  function date(value) {
-    const millis = timestampMillis(value)
-    return millis === null ? 'Fecha no registrada' : new Intl.DateTimeFormat('es-AR', {
-      timeZone: 'America/Argentina/Buenos_Aires', dateStyle: 'short', timeStyle: 'medium',
-    }).format(new Date(millis))
-  }
 </script>
 
 <details class="timeline" bind:open>
@@ -51,14 +44,14 @@
       <ol>
         {#each filtered.slice(0, visibleLimit) as event (event.id)}
           <li>
-            <span class="date">{date(event.occurredAt)}{event.legacy ? ' · Registro anterior' : ''}</span>
+            <span class="date">{formatDateTime(event.occurredAt) || 'Fecha no registrada'}{event.legacy ? ' · Registro anterior' : ''}</span>
             <strong>{activityTitle(event)}</strong>
             <span>{activityDescription(event)}</span>
             <span class="actor">Por: {event.actorName || 'Autor no registrado'}</span>
             {#if event.details?.reason}<p class="reason">Motivo: {event.details.reason}</p>{/if}
             {#if event.details?.amounts}
               <details class="amounts"><summary>Ver montos por jugador</summary>
-                {#each event.details.amounts as item}<p>{item.playerName}: ${Number(item.amount).toLocaleString('es-AR')}</p>{/each}
+                {#each event.details.amounts as item}<p>{item.playerName}: {formatMoney(Number(item.amount))}</p>{/each}
               </details>
             {/if}
           </li>
@@ -71,8 +64,9 @@
 </details>
 
 <style>
-  .timeline { padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-  summary { min-height: 44px; padding-block: 0.6rem; cursor: pointer; font-weight: 700; }
+  .timeline { padding: 0 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+  .timeline[open] { padding-bottom: 1rem; }
+  summary { min-height: 48px; padding-block: 0.75rem; cursor: pointer; font-weight: 700; }
   .hint, .date, .actor { color: var(--text-secondary); font-size: 0.8rem; }
   .hint { margin: 0.5rem 0; }
   .filters { display: grid; grid-template-columns: 1fr 2fr; gap: 0.65rem; margin-block: 0.75rem; }

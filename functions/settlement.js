@@ -52,12 +52,12 @@ export function settlementValidationError(players, buyins, cashouts, earlyExits 
   }
   const activeIds = new Set(players.filter((player) => (player.state || 'active') === 'active').map(playerKey))
   const cashoutIds = new Set(cashouts.map((cashout) => cashout.playerId))
-  if (cashoutIds.size !== cashouts.length) return 'Hay cash-outs duplicados para un jugador'
+  if (cashoutIds.size !== cashouts.length) return 'Hay montos de fichas duplicados para un jugador'
   if (cashouts.some((cashout) => !activeIds.has(cashout.playerId) || !validAmount(cashout.amount, true))) {
-    return 'Hay cash-outs con un jugador o monto inv\u00e1lido'
+    return 'Hay fichas finales con un jugador o monto inv\u00e1lido'
   }
   if (activeIds.size !== cashoutIds.size || [...activeIds].some((id) => !cashoutIds.has(id))) {
-    return 'Complet\u00e1 los cash-outs de todos los jugadores activos, incluido cero'
+    return 'Complet\u00e1 las fichas finales de todos los jugadores activos, incluido cero'
   }
   const departedIds = players.filter((player) => player.state === 'departed').map(playerKey)
   if (departedIds.some((id) => !confirmedExits.some((exit) => exit.playerId === id))) {
@@ -70,7 +70,7 @@ export function settlementValidationError(players, buyins, cashouts, earlyExits 
   if (![totalBuyins, totalCashouts, ...balances.values()].every(Number.isSafeInteger)) {
     return 'Los totales de la partida superan el rango de montos permitido'
   }
-  if (totalBuyins !== totalCashouts) return 'El total de cash-outs debe coincidir con el pozo confirmado'
+  if (totalBuyins !== totalCashouts) return 'El total de fichas debe coincidir con el pozo confirmado'
   return ''
 }
 

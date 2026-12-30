@@ -37,6 +37,7 @@ describe('operaciones con cronología atómica', () => {
     await expect(call('createBuyin', actor, purchase)).rejects.toMatchObject({ code: 'permission-denied' })
     const { buyinId } = await call('createBuyin', actor, purchase, token)
     await call('cancelBuyin', actor, { buyinId, reason: 'Duplicada' }, token)
+    expect((await events(f)).map((event) => event.actorName)).toEqual(['Administrador global', 'Administrador global'])
     await call('createBuyin', actor, purchase, token)
     await call('setSessionStage', actor, { sessionId: f.id, stage: 'cashout' }, token)
     await call('replaceCashouts', actor, { sessionId: f.id, amounts: { [f.admin]: 4000, [f.player]: 0, [f.other]: 0 } }, token)
@@ -45,6 +46,20 @@ describe('operaciones con cronología atómica', () => {
     const settlements = await db.collection('settlements').where('sessionId', '==', f.id).get()
     await call('setSettlementStatus', actor, { settlementId: settlements.docs[0].id, status: 'paid' }, token)
     expect((await settlements.docs[0].ref.get()).data()).toMatchObject({ status: 'paid', updatedBy: actor })
+  })
+
+  it('genera el enlace de un invitado antiguo identificado por su nombre', async () => {
+    const f = await fixture('closed')
+    const session = (await f.sessionRef.get()).data()
+    const guest = { userId: null, displayName: 'Juan Pérez' }
+    const invite = (guestId) => call('createInviteLink', f.admin, { sessionId: f.id, guestId })
+    await f.sessionRef.update({ players: [...session.players, guest] })
+    await expect(invite('Juan Pérez')).resolves.toMatchObject({ token: expect.any(String) })
+    for (const guestId of [' ', 'Otra persona', 'x'.repeat(201), 5]) {
+      await expect(invite(guestId)).rejects.toMatchObject({ code: 'invalid-argument' })
+    }
+    await f.sessionRef.update({ players: [...session.players, guest, { ...guest }] })
+    await expect(invite('Juan Pérez')).rejects.toMatchObject({ code: 'failed-precondition' })
   })
 
   it('acepta propuestas de miembros sin rol y fija su autor y estado en el servidor', async () => {
@@ -107,6 +122,68 @@ describe('operaciones con cronología atómica', () => {
     await call('setSettlementStatus', f.player, data)
     expect((await events(f)).map((event) => event.type).sort()).toEqual(['settlement_paid', 'settlement_paid', 'settlement_reopened'])
     expect((await ref.get()).data()).toMatchObject({ status: 'paid', updatedBy: f.player })
+  })
+
+  it('quita a quien no vino, anula su entrada y deja la mesa lista para cerrar', async () => {
+    const f = await fixture()
+    const initial = { sessionId: f.id, amount: 4000, status: 'confirmed', isInitial: true }
+    const [adminEntry, absentEntry, otherEntry] = await Promise.all([f.admin, f.player, f.other]
+      .map((playerId) => db.collection('buyins').add({ ...initial, playerId })))
+    await f.sessionRef.update({ cashoutDraft: [{ playerId: f.player, amount: 500 }, { playerId: f.other, amount: 700 }] })
+    const data = { sessionId: f.id, playerId: f.player }
+    await expect(call('removePlayer', f.other, data)).rejects.toMatchObject({ code: 'permission-denied' })
+    await expect(call('removePlayer', f.admin, { ...data, playerId: f.admin })).rejects.toMatchObject({ code: 'failed-precondition' })
+
+    await call('removePlayer', f.admin, data)
+    expect((await f.sessionRef.get()).data()).toMatchObject({
+      playerIds: [f.admin, f.other], playerKeys: [f.admin, f.other], cashoutDraft: [{ playerId: f.other, amount: 700 }],
+      players: [{ userId: f.admin }, { userId: f.other }],
+    })
+    expect((await absentEntry.get()).data()).toMatchObject({ status: 'cancelled', cancelReason: 'No participó de la partida', cancelledBy: f.admin })
+    expect((await adminEntry.get()).data().status).toBe('confirmed')
+    expect((await otherEntry.get()).data().status).toBe('confirmed')
+    expect((await events(f)).map((event) => event.type).sort()).toEqual(['buyin_cancelled', 'player_removed'])
+    await expect(call('removePlayer', f.admin, data)).rejects.toMatchObject({ code: 'not-found' })
+    await expect(call('removePlayer', f.admin, { ...data, playerId: f.other })).rejects.toMatchObject({ code: 'failed-precondition' })
+
+    await call('setSessionStage', f.admin, { sessionId: f.id, stage: 'cashout' })
+    await call('replaceCashouts', f.admin, { sessionId: f.id, amounts: { [f.admin]: 5000, [f.other]: 3000 } })
+    await call('finalizeSession', f.admin, { sessionId: f.id })
+    expect((await f.sessionRef.get()).data()).toMatchObject({ status: 'closed', playerResults: { [f.other]: { buyins: 4000, cashouts: 3000 } } })
+    expect((await db.collection('users').doc(f.player).collection('resultMonths').get()).empty).toBe(true)
+  })
+
+  it('no quita a quien ya tiene movimientos propios', async () => {
+    const f = await fixture()
+    await call('createBuyin', f.player, { sessionId: f.id, amount: 4000 })
+    await expect(call('removePlayer', f.admin, { sessionId: f.id, playerId: f.player })).rejects.toMatchObject({ code: 'failed-precondition' })
+    expect((await f.sessionRef.get()).data().players).toHaveLength(3)
+  })
+
+  it('anula una partida creada por error una sola vez y no deja seguir operando', async () => {
+    const f = await fixture()
+    const data = { sessionId: f.id }
+    await call('createBuyin', f.player, { ...data, amount: 4000 })
+    await expect(call('cancelSession', f.player, data)).rejects.toMatchObject({ code: 'permission-denied' })
+    await call('cancelSession', f.admin, data)
+    await expect(call('cancelSession', f.admin, data)).resolves.toEqual({ status: 'cancelled' })
+    expect((await f.sessionRef.get()).data()).toMatchObject({ status: 'cancelled', cancelledBy: f.admin })
+    expect((await events(f)).filter((event) => event.type === 'session_cancelled')).toHaveLength(1)
+    for (const [name, extra] of [['createBuyin', { amount: 4000 }], ['setSessionStage', { stage: 'cashout' }], ['createInviteLink', {}]]) {
+      await expect(call(name, f.admin, { ...data, ...extra })).rejects.toMatchObject({ code: 'failed-precondition' })
+    }
+  })
+
+  it('no anula una partida cerrada, en cierre o con salidas confirmadas', async () => {
+    const closed = await fixture('closed')
+    await expect(call('cancelSession', closed.admin, { sessionId: closed.id })).rejects.toMatchObject({ code: 'failed-precondition' })
+    const closing = await fixture()
+    await closing.sessionRef.update({ stage: 'cashout' })
+    await expect(call('cancelSession', closing.admin, { sessionId: closing.id })).rejects.toMatchObject({ code: 'failed-precondition' })
+    const withExit = await fixture()
+    await db.collection('earlyExits').add({ sessionId: withExit.id, playerId: withExit.player, status: 'confirmed', cashoutAmount: 0 })
+    await expect(call('cancelSession', withExit.admin, { sessionId: withExit.id })).rejects.toMatchObject({ code: 'failed-precondition' })
+    expect((await withExit.sessionRef.get()).data().status).toBe('active')
   })
 
   it('respeta el admin transferido y rechaza pagos de partidas sin cerrar', async () => {

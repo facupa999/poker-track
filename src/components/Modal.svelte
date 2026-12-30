@@ -4,6 +4,8 @@
   let { title, onClose, closeDisabled = false, children } = $props()
   /** @type {HTMLElement} */
   let dialog
+  // Selecting text inside and releasing outside must not close the dialog.
+  let pressedOutside = false
   const titleId = `modal-${crypto.randomUUID()}`
 
   onMount(() => {
@@ -53,7 +55,10 @@
 <div
   class="overlay"
   role="presentation"
-  onclick={() => !closeDisabled && onClose?.()}
+  onpointerdown={(event) => pressedOutside = event.target === event.currentTarget}
+  onclick={(event) => {
+    if (pressedOutside && event.target === event.currentTarget && !closeDisabled) onClose?.()
+  }}
 >
   <div
     bind:this={dialog}
@@ -62,7 +67,6 @@
     aria-modal="true"
     aria-labelledby={titleId}
     tabindex="-1"
-    onclick={(event) => event.stopPropagation()}
     onkeydown={handleKeydown}
   >
     <h2 id={titleId}>{title}</h2>

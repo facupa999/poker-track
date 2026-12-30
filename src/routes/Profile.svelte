@@ -26,6 +26,7 @@
   let notificationsReady = $state(notificationsAreReady(auth.currentUser?.uid))
   let settingsMessage = $state('')
   let settingsError = $state(false)
+  let loggingOut = $state(false)
 
   const avatarRef = () => ref(storage, `avatars/${requireUser().uid}/profile`)
 
@@ -189,8 +190,18 @@
   }
 
   async function handleLogout() {
-    await logout()
-    push('/login')
+    if (loggingOut) return
+    loggingOut = true
+    settingsMessage = ''
+    try {
+      await logout()
+      push('/login')
+    } catch (cause) {
+      settingsError = true
+      settingsMessage = userFacingError(cause, 'No se pudo cerrar la sesión')
+    } finally {
+      loggingOut = false
+    }
   }
 </script>
 
@@ -251,15 +262,15 @@
           disabled={enablingNotifications}
         >
           <span>Notificaciones</span>
-          <strong>{enablingNotifications ? 'Activando...' : notificationsReady ? 'Revalidar' : 'Activar'}</strong>
+          <strong>{enablingNotifications ? 'Activando...' : notificationsReady ? 'Activadas' : 'Activar'}</strong>
         </button>
         <button type="button" class="setting-row" onclick={() => push('/suggestions')}>
           <span>Proponer una mejora</span>
           <strong aria-hidden="true">→</strong>
         </button>
-        <button type="button" class="setting-row logout-button" onclick={handleLogout}>
+        <button type="button" class="setting-row logout-button" onclick={handleLogout} disabled={loggingOut}>
           <span>Cerrar sesión</span>
-          <strong>Salir</strong>
+          <strong>{loggingOut ? 'Saliendo...' : 'Salir'}</strong>
         </button>
       </section>
     {/if}
@@ -279,6 +290,7 @@
   .fallback { display: grid; place-items: center; background: var(--primary); color: white; font-size: 2.25rem; font-weight: 700; }
   label { font-size: 0.9rem; font-weight: 600; }
   input { min-height: 46px; padding: 0.7rem 0.8rem; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 1rem; }
+  input::file-selector-button { margin-right: 0.6rem; padding: 0.35rem 0.7rem; color: var(--link); background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px; font: inherit; font-size: 0.85rem; font-weight: 650; }
   button { min-height: 46px; padding: 0.7rem; border: 0; border-radius: var(--radius-sm); background: var(--primary); color: white; font-weight: 700; }
   button:hover { background: var(--primary-hover); }
   .secondary { background: var(--surface-alt); color: var(--text); border: 1px solid var(--border); }
@@ -286,8 +298,8 @@
   .photo-confirmation { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.7rem; color: var(--danger); background: var(--danger-bg); border-radius: var(--radius-sm); font-size: 0.88rem; }
   .photo-confirmation > div { display: flex; gap: 0.5rem; }
   .photo-confirmation button { flex: 1; }
-  .danger-button { background: var(--danger); }
-  .danger-button:hover { filter: brightness(0.92); }
+  .danger-button { color: var(--danger); background: var(--surface); border: 1px solid currentColor; }
+  .danger-button:hover { background: var(--danger-bg); }
   .hint, .status { color: var(--text-secondary); font-size: 0.85rem; margin: 0; }
   .error, .success { padding: 0.6rem; border-radius: var(--radius-sm); margin: 0; font-size: 0.9rem; }
   .error { background: var(--danger-bg); color: var(--danger); }

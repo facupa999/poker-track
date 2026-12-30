@@ -1,15 +1,18 @@
 <script>
   import { push } from 'svelte-spa-router'
   import { logout, auth, isGlobalAdmin, requireUser } from '../lib/auth.js'
-  import { listenActiveSessions, listenManagedSessions, createSession, getPendingSessionCreation, getOwnedGroups } from '../lib/services/sessionService.js'
+  import { listenActiveSessions, listenManagedSessions, createSession, discardPendingSessionCreation, getPendingSessionCreation, getOwnedGroups } from '../lib/services/sessionService.js'
   import { enableNotifications, notificationsAreReady } from '../lib/notifications.js'
   import { userFacingError } from '../lib/utils/errors.js'
   import PlayerSelector from '../components/PlayerSelector.svelte'
+  import DiscardAttempt from '../components/DiscardAttempt.svelte'
   import Modal from '../components/Modal.svelte'
   import MobileNav from '../components/MobileNav.svelte'
   import { toggleTheme, getTheme } from '../lib/theme.js'
   import { INITIAL_BUYIN_AMOUNT } from '../../functions/constants.js'
   import { readDraft, writeDraft } from '../lib/utils/localDraft.js'
+  import { formatMoney } from '../lib/utils/format.js'
+  import { withPendingGuest } from '../lib/utils/playerOptions.js'
 
   const draftKey = `pokertrack:session-draft:${auth.currentUser?.uid}`
   const draft = readDraft(draftKey)
@@ -33,7 +36,7 @@
   let groups = $state([])
   let selectedPlayers = $state(previousCreation?.players ?? draft?.players ?? [])
   let playerSearch = $state('')
-  let guestName = $state(draft?.guestName ?? '')
+  let guestName = $state(previousCreation ? '' : draft?.guestName ?? '')
   let pendingCreation = $state(previousCreation)
   let openedAt = 0
   let online = $state(navigator.onLine)
@@ -41,13 +44,12 @@
   let createError = $state('')
   let showMenu = $state(false)
   let enablingNotifications = $state(false)
+  let loggingOut = $state(false)
   let notificationsReady = $state(notificationsAreReady(auth.currentUser?.uid))
 
   let excludedPlayers = $derived(auth.currentUser ? [{ userId: requireUser().uid }] : [])
-  let playerCount = $derived(selectedPlayers.length + 1)
+  let playerCount = $derived(selectedPlayers.length + (guestName.trim() ? 2 : 1))
   let initialPot = $derived(playerCount * INITIAL_BUYIN_AMOUNT)
-  /** @param {number} amount */
-  const money = (amount) => `$${amount.toLocaleString('es-AR')}`
 
   $effect(() => {
     const players = $state.snapshot(selectedPlayers)
@@ -111,10 +113,18 @@
     showModal = true
   }
 
+  function discardCreation() {
+    discardPendingSessionCreation()
+    pendingCreation = null
+    createError = ''
+  }
+
   async function handleCreate() {
-    if (creating || !online || selectedPlayers.length === 0) return
+    if (creating || !online || playerCount < 2) return
     creating = true
     createError = ''
+    selectedPlayers = withPendingGuest(selectedPlayers, guestName)
+    guestName = ''
     try {
       const id = await createSession($state.snapshot(pendingCreation) ?? {
         hostName,
@@ -128,13 +138,25 @@
       groupName = ''
       selectedPlayers = []
       playerSearch = ''
-      guestName = ''
       push(`/session/${id}`)
     } catch (cause) {
       createError = userFacingError(cause, 'No se pudo crear la partida')
     } finally {
       pendingCreation = getPendingSessionCreation()
       creating = false
+    }
+  }
+
+  async function handleLogout() {
+    loggingOut = true
+    try {
+      await logout()
+      push('/login')
+    } catch (cause) {
+      actionFailed = true
+      actionMessage = userFacingError(cause, 'No se pudo cerrar la sesión')
+    } finally {
+      loggingOut = false
     }
   }
 
@@ -184,7 +206,7 @@
         title={dark ? 'Usar modo claro' : 'Usar modo oscuro'}
         aria-label={dark ? 'Usar modo claro' : 'Usar modo oscuro'}
       >{dark ? '☀️' : '🌙'}</button>
-      <button class="btn-outline" onclick={async () => { await logout(); push('/login') }}>Salir</button>
+      <button class="btn-outline" onclick={handleLogout} disabled={loggingOut}>{loggingOut ? 'Saliendo...' : 'Salir'}</button>
     </nav>
   </header>
 
@@ -257,7 +279,7 @@
       <input id="host-name" type="text" bind:value={hostName} maxlength="80" placeholder="Nombre (opcional)" />
     </div>
     <label for="session-group">Mesa habitual (opcional)</label>
-    <input id="session-group" type="text" bind:value={groupName} list="owned-groups" maxlength="60" placeholder="Elegí o escribí un nombre" />
+    <input id="session-group" class="text-input" type="text" bind:value={groupName} list="owned-groups" maxlength="60" placeholder="Elegí o escribí un nombre" />
     <datalist id="owned-groups">
       {#each groups as name (name)}<option value={name}></option>{/each}
     </datalist>
@@ -266,23 +288,25 @@
       <h3 id="creation-summary-title">Resumen de la partida</h3>
       <dl aria-live="polite">
         <div><dt>Jugadores, incluyéndote</dt><dd>{playerCount}</dd></div>
-        <div><dt>Entrada por persona</dt><dd>{money(INITIAL_BUYIN_AMOUNT)}</dd></div>
-        <div class="pot-total"><dt>Pozo inicial</dt><dd>{money(initialPot)}</dd></div>
+        <div><dt>Entrada por persona</dt><dd>{formatMoney(INITIAL_BUYIN_AMOUNT)}</dd></div>
+        <div class="pot-total"><dt>Pozo inicial</dt><dd>{formatMoney(initialPot)}</dd></div>
       </dl>
-      <p class="creation-note">Al crearla se sortean los lugares y se registra una compra confirmada de {money(INITIAL_BUYIN_AMOUNT)} a cada jugador, incluido vos.</p>
+      <p class="creation-note">Al crearla se sortean los lugares y se registra una compra confirmada de {formatMoney(INITIAL_BUYIN_AMOUNT)} a cada jugador, incluido vos.</p>
     </section>
-    {#if selectedPlayers.length === 0}<p class="creation-note">Agregá al menos otro jugador para crear la partida.</p>{/if}
+    {#if playerCount < 2}<p class="creation-note">Agregá al menos otro jugador para crear la partida.</p>{/if}
     </fieldset>
     {#if createError}<p class="error-inline" role="alert">{createError}</p>{/if}
     {#if !online}<p class="draft-note" role="status">Estás sin conexión. Podés preparar la partida y guardarla cuando vuelvas a conectarte.</p>{/if}
     {#if pendingCreation}
       <p class="draft-note" role="status">Quedó un intento sin confirmar. Reintentá para consultar si la partida se guardó.</p>
+      <DiscardAttempt disabled={creating} onDiscard={discardCreation}
+        warning="Revisá antes si la partida ya figura entre las activas. Descartar solo borra el intento de este dispositivo y te deja editar los datos; no elimina una partida creada." />
     {:else}
       <p class="draft-note">El borrador se conserva en este dispositivo aunque cierres la pantalla.</p>
     {/if}
     <div class="modal-actions">
       <button class="btn-secondary" onclick={() => showModal = false} disabled={creating}>Cerrar y conservar</button>
-      <button class="btn-primary" onclick={handleCreate} disabled={selectedPlayers.length === 0 || creating || !online}>
+      <button class="btn-primary" onclick={handleCreate} disabled={playerCount < 2 || creating || !online}>
         {creating ? 'Creando...' : pendingCreation ? 'Reintentar creación' : 'Crear partida'}
       </button>
     </div>
@@ -331,6 +355,7 @@
   .location-input { display: flex; align-items: center; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); overflow: hidden; }
   .location-input span { padding: 0.65rem 0 0.65rem 0.75rem; color: var(--text-secondary); white-space: nowrap; }
   .location-input input { min-width: 0; flex: 1; padding: 0.65rem; border: 0; background: transparent; }
+  .text-input { width: 100%; min-height: 44px; padding: 0.65rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
   .creation-note { margin: 0; color: var(--text-secondary); font-size: 0.9rem; }
   .creation-fields { display: flex; flex-direction: column; gap: 1rem; min-width: 0; padding: 0; margin: 0; border: 0; }
   .creation-summary { padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-alt); }

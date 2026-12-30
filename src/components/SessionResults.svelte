@@ -1,5 +1,6 @@
 <script>
   import { buildSessionResults } from '../lib/utils/sessionResults.js'
+  import { formatMoney, formatSignedMoney } from '../lib/utils/format.js'
 
   let { players = [], buyins = [], cashouts = [], earlyExits = [], currentUserId = '', preliminary = false } = $props()
 
@@ -8,11 +9,6 @@
   let totalBuyins = $derived(rows.reduce((sum, row) => sum + row.buyins, 0))
   let totalCashouts = $derived(rows.reduce((sum, row) => sum + row.cashouts, 0))
   let totalNet = $derived(totalCashouts - totalBuyins)
-
-  /** @param {number} amount */
-  const money = (amount) => '$' + Math.abs(amount).toLocaleString('es-AR')
-  /** @param {number} amount */
-  const signedMoney = (amount) => (amount > 0 ? '+' : amount < 0 ? '-' : '') + money(amount)
 </script>
 
 <section class="session-results" aria-labelledby="session-results-title">
@@ -21,7 +17,7 @@
     {#if ownResult}
       <p class="own-result" class:gain={ownResult.net > 0} class:loss={ownResult.net < 0}>
         <span>{preliminary ? 'Tu resultado preliminar' : 'Tu resultado'}</span>
-        <strong>{signedMoney(ownResult.net)}</strong>
+        <strong>{formatSignedMoney(ownResult.net)}</strong>
       </p>
     {/if}
   </div>
@@ -33,8 +29,8 @@
         <tr>
           <th scope="col">Jugador</th>
           <th scope="col" class="amount">Compras</th>
-          <th scope="col" class="amount">Fichas retiradas</th>
-          <th scope="col" class="amount">Ganancia / p&eacute;rdida</th>
+          <th scope="col" class="amount">Fichas</th>
+          <th scope="col" class="amount">Resultado</th>
         </tr>
       </thead>
       <tbody>
@@ -48,25 +44,25 @@
                 {#if Boolean(currentUserId) && row.playerId === currentUserId}<span>Vos</span>{/if}
               </span>
             </th>
-            <td class="amount">{money(row.buyins)}</td>
-            <td class="amount">{money(row.cashouts)}</td>
-            <td class="amount result" class:gain={row.net > 0} class:loss={row.net < 0}>{signedMoney(row.net)}</td>
+            <td class="amount">{formatMoney(row.buyins)}</td>
+            <td class="amount">{formatMoney(row.cashouts)}</td>
+            <td class="amount result" class:gain={row.net > 0} class:loss={row.net < 0}>{formatSignedMoney(row.net)}</td>
           </tr>
         {/each}
       </tbody>
       <tfoot>
         <tr>
           <th scope="row">Total de la mesa</th>
-          <td class="amount">{money(totalBuyins)}</td>
-          <td class="amount">{money(totalCashouts)}</td>
-          <td class="amount" class:balanced={totalNet === 0} class:loss={totalNet !== 0}>{signedMoney(totalNet)}</td>
+          <td class="amount">{formatMoney(totalBuyins)}</td>
+          <td class="amount">{formatMoney(totalCashouts)}</td>
+          <td class="amount" class:balanced={totalNet === 0} class:loss={totalNet !== 0}>{formatSignedMoney(totalNet)}</td>
         </tr>
       </tfoot>
     </table>
   </div>
 
   <p class="balance-note" class:balanced={totalNet === 0} class:loss={totalNet !== 0}>
-    {totalNet === 0 ? 'Mesa balanceada' : `Diferencia de la mesa: ${signedMoney(totalNet)}`}
+    {totalNet === 0 ? 'Mesa balanceada' : `Diferencia de la mesa: ${formatSignedMoney(totalNet)}`}
   </p>
 </section>
 
@@ -78,10 +74,10 @@
   .own-result span { color: var(--text-secondary); }
   .own-result strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
   .table-scroll { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
-  table { width: 100%; min-width: 480px; border-collapse: collapse; font-size: 0.9rem; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
   th, td { padding: 0.75rem 0.6rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
   th { text-align: left; }
-  th:first-child { padding-left: 0; min-width: 135px; }
+  th:first-child { padding-left: 0; min-width: 5.5rem; }
   th:last-child, td:last-child { padding-right: 0; }
   thead th { color: var(--text-secondary); font-size: 0.78rem; font-weight: 600; }
   tbody th { font-weight: 600; }
@@ -96,7 +92,9 @@
   .loss { color: var(--danger); }
   .balance-note { margin-top: 0.6rem; font-size: 0.8rem; font-weight: 600; }
   @media (max-width: 480px) {
-    th, td { padding-inline: 0.5rem; }
+    table { font-size: 0.84rem; }
+    th, td { padding-inline: 0.3rem; }
+    .mine th:first-child { padding-left: 0.5rem; }
     .results-heading { align-items: flex-start; }
     .own-result { width: 100%; justify-content: space-between; }
   }

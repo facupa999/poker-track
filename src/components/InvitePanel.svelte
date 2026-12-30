@@ -4,10 +4,13 @@
   import { createInviteLink } from '../lib/services/inviteService.js'
   import { invitePath } from '../lib/navigation.js'
   import { userFacingError } from '../lib/utils/errors.js'
+  import { formatDateTime } from '../lib/utils/format.js'
 
   /** @type {{sessionId: string, players: Player[], canInvite?: boolean, disabled?: boolean}} */
   let { sessionId, players, canInvite = false, disabled = false } = $props()
-  let guests = $derived(players.filter((player) => !player.userId))
+  // Legacy guests with the same name share a key, so their seats cannot be told apart.
+  let guests = $derived(players.filter((player) => !player.userId
+    && players.filter((other) => playerKey(other) === playerKey(player)).length === 1))
   let show = $state(false)
   let selected = $state('')
   let url = $state('')
@@ -16,12 +19,7 @@
   let busy = $state(false)
   let error = $state('')
   let feedback = $state('')
-
-  const expiryFormat = new Intl.DateTimeFormat('es-AR', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: 'America/Argentina/Buenos_Aires',
-  })
+  const canShare = typeof navigator.share === 'function'
 
   function clearLink() {
     url = ''
@@ -63,6 +61,19 @@
     }
   }
 
+  async function share() {
+    feedback = ''
+    try {
+      await navigator.share({
+        title: 'Poker Track',
+        text: selected ? 'Vinculá tu cuenta a tu asiento en la partida' : 'Sumate a la partida',
+        url,
+      })
+    } catch (cause) {
+      if (!(cause instanceof DOMException && cause.name === 'AbortError')) await copy()
+    }
+  }
+
   async function copy() {
     try {
       await navigator.clipboard.writeText(url)
@@ -101,11 +112,12 @@
     </form>
     {#if url}
       {#if qr}<img class="qr" src={qr} width="216" height="216" alt="Código QR de la invitación" />{/if}
-      <p class="hint">Vence el <time datetime={new Date(expires).toISOString()}>{expiryFormat.format(expires)}</time>.</p>
+      <p class="hint">Vence el <time datetime={new Date(expires).toISOString()}>{formatDateTime(new Date(expires))}</time>.</p>
       <div class="link-field">
         <label for="invite-url">Enlace de invitación</label>
         <input id="invite-url" value={url} readonly />
-        <button type="button" onclick={copy}>Copiar enlace</button>
+        {#if canShare}<button type="button" onclick={share}>Compartir enlace</button>{/if}
+        <button type="button" class:invite-trigger={canShare} onclick={copy}>Copiar enlace</button>
       </div>
     {/if}
     {#if feedback}<p class="hint" role="status">{feedback}</p>{/if}

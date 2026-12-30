@@ -1,3 +1,5 @@
+import { formatMoney } from './format.js'
+
 /** @template {Transfer} T @param {T[]} transfers @param {string} userId */
 export function personalTransfers(transfers, userId) {
   return transfers.filter((transfer) => transfer.from === userId || transfer.to === userId)
@@ -26,11 +28,11 @@ export function transferSummaryText({ transfers, sessionName, preliminary = fals
     const status = transfer.status === 'paid'
       ? (transfer.method === 'cash' ? 'Pagado en efectivo' : 'Pagado')
       : preliminary ? 'Por liquidar' : 'Pendiente'
-    return `${transfer.fromName} → ${transfer.toName}: $${Number(transfer.amount).toLocaleString('es-AR')} · ${status}`
+    return `${transfer.fromName} → ${transfer.toName}: ${formatMoney(transfer.amount)} · ${status}`
   })
   const totals = summarizeTransfers(transfers)
   const progress = preliminary
-    ? `Por liquidar: $${totals.totalAmount.toLocaleString('es-AR')}`
-    : `Pagado: $${totals.paidAmount.toLocaleString('es-AR')} · Pendiente: $${totals.pendingAmount.toLocaleString('es-AR')}`
+    ? `Por liquidar: ${formatMoney(totals.totalAmount)}`
+    : `Pagado: ${formatMoney(totals.paidAmount)} · Pendiente: ${formatMoney(totals.pendingAmount)}`
   return [heading, stage, progress, ...lines, ...(lines.length ? [] : ['No hay transferencias en este resumen.'])].join('\n')
 }

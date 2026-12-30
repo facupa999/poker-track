@@ -30,3 +30,16 @@ export function insertAtRandomSeats(currentPlayers, newPlayers, random = Math.ra
 
   return seated.map((player, index) => ({ ...player, seatNumber: index + 1 }))
 }
+
+/**
+ * Only someone who has not played yet can leave the table without a trace in the accounts:
+ * the automatic entry can be cancelled, any other movement needs an early exit.
+ * @param {string} playerId @param {Buyin[]} buyins @param {EarlyExit[]} earlyExits @param {Payment[]} advancePayments
+ */
+export function hasOnlyInitialEntry(playerId, buyins, earlyExits, advancePayments) {
+  /** @param {{status: string}} movement */
+  const counts = ({ status }) => ['pending', 'confirmed'].includes(status)
+  return !buyins.some((buyin) => buyin.playerId === playerId && !buyin.isInitial && counts(buyin))
+    && !earlyExits.some((exit) => exit.playerId === playerId && exit.status !== 'rejected')
+    && !advancePayments.some((payment) => counts(payment) && [payment.fromPlayerId, payment.toPlayerId].includes(playerId))
+}
