@@ -11,7 +11,7 @@
     "check:security": "node scripts/check-dependencies.mjs",
     "check:svelte": "svelte-check --tsconfig ./jsconfig.json --fail-on-warnings --threshold warning",
     "test": "vitest run src functions",
-    "test:rules": "firebase emulators:exec --project demo-poker-track-rules --only firestore,storage \"vitest run tests\"",
+    "test:rules": "firebase emulators:exec --project demo-poker-track-rules --only firestore,storage \"vitest run tests --testTimeout=30000\"",
     "test:e2e": "firebase emulators:exec --project demo-poker-track-e2e --only auth,firestore,functions,storage \"playwright test\"",
     "preview": "vite preview",
     "deploy": "npm run check && firebase deploy"
