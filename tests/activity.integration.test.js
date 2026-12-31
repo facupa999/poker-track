@@ -186,6 +186,85 @@ describe('operaciones con cronología atómica', () => {
     expect((await withExit.sessionRef.get()).data().status).toBe('active')
   })
 
+  it('cierra sin fichas finales sin dejar resultados y permite reabrir para cargarlas', async () => {
+    const f = await fixture()
+    const data = { sessionId: f.id }
+    const createdAt = new Date('2026-08-17T23:00:00Z')
+    const expectPlayedThen = ({ closedAt }) => {
+      expect(closedAt.toMillis()).toBeGreaterThan(createdAt.getTime())
+      expect(closedAt.toMillis()).toBeLessThan(createdAt.getTime() + 24 * 60 * 60 * 1000)
+    }
+    await f.sessionRef.update({ createdAt })
+    await call('createBuyin', f.admin, { ...data, playerId: f.player, amount: 6000 })
+    // Old games can keep a request from when purchases needed a confirmation.
+    const pending = await db.collection('buyins').add({ ...data, playerId: f.other, amount: 4000, status: 'pending' })
+    const draftEdits = { [f.player]: 2500, [f.other]: null }
+    await expect(call('closeWithoutResults', f.player, data)).rejects.toMatchObject({ code: 'permission-denied' })
+    await expect(call('closeWithoutResults', f.admin, { ...data, draftEdits: { desconocido: 1 } })).rejects.toMatchObject({ code: 'invalid-argument' })
+    await call('closeWithoutResults', f.admin, { ...data, draftEdits })
+    await expect(call('closeWithoutResults', f.admin, { ...data, draftEdits })).resolves.toEqual({ status: 'unrecorded' })
+
+    const closed = (await f.sessionRef.get()).data()
+    expect(closed).toMatchObject({ status: 'unrecorded', closedBy: f.admin, cashoutDraft: [{ playerId: f.player, amount: 2500 }] })
+    expectPlayedThen(closed)
+    expect(closed).not.toHaveProperty('playerResults')
+    expect((await events(f)).filter((event) => event.type === 'session_unrecorded')).toHaveLength(1)
+    expect((await db.collection('settlements').where('sessionId', '==', f.id).get()).empty).toBe(true)
+    expect(await call('preparePlayerResults', f.player, {})).toEqual({ ready: true })
+    expect((await db.collection('users').doc(f.player).collection('resultMonths').get()).empty).toBe(true)
+    for (const [name, extra] of [['createBuyin', { amount: 4000 }], ['setSessionStage', { stage: 'cashout' }], ['finalizeSession', {}],
+      ['cancelSession', {}], ['settleAllPayments', {}], ['createInviteLink', {}]]) {
+      await expect(call(name, f.admin, { ...data, ...extra })).rejects.toMatchObject({ code: 'failed-precondition' })
+    }
+
+    await call('setSessionStage', f.admin, { ...data, stage: 'active' })
+    const reopened = (await f.sessionRef.get()).data()
+    expect(reopened).toMatchObject({ status: 'active', stage: 'active', closedAt: null, cashoutDraft: [{ playerId: f.player, amount: 2500 }] })
+    expect(reopened).not.toHaveProperty('closedBy')
+    expect((await pending.get()).data().status).toBe('pending')
+    await call('resolveBuyin', f.admin, { buyinId: pending.id, decision: 'rejected' })
+    await call('setSessionStage', f.admin, { ...data, stage: 'cashout' })
+    await call('replaceCashouts', f.admin, { ...data, amounts: { [f.admin]: 1500, [f.player]: 2500, [f.other]: 2000 } })
+    // Once the final chips are saved, closing without them would lose the results.
+    await expect(call('closeWithoutResults', f.admin, data)).rejects.toMatchObject({ code: 'failed-precondition' })
+    await call('finalizeSession', f.admin, data)
+    const settled = (await f.sessionRef.get()).data()
+    expect(settled).toMatchObject({ status: 'closed', playerResults: { [f.player]: { buyins: 6000, cashouts: 2500 } } })
+    expectPlayedThen(settled)
+    const months = await db.collection('users').doc(f.player).collection('resultMonths').get()
+    expect(months.docs.map((month) => [month.id, Object.keys(month.data().rows)])).toEqual([['2026-08', [f.id]]])
+    await expect(call('closeWithoutResults', f.admin, data)).rejects.toMatchObject({ code: 'failed-precondition' })
+  })
+
+  it('no cierra sin fichas una partida anulada', async () => {
+    const f = await fixture('cancelled')
+    await expect(call('closeWithoutResults', f.admin, { sessionId: f.id })).rejects.toMatchObject({ code: 'failed-precondition' })
+    expect((await f.sessionRef.get()).data().status).toBe('cancelled')
+  })
+
+  it('marca juntos todos los pagos pendientes y cada uno se puede deshacer', async () => {
+    const f = await fixture('closed')
+    const previous = new Date('2026-08-01T12:00:00Z')
+    const add = (fromPlayerId, amount, extra = { status: 'pending' }) => db.collection('settlements').add({
+      sessionId: f.id, fromPlayerId, toPlayerId: f.admin, amount, ...extra,
+    })
+    const [first, second, paid] = await Promise.all([
+      add(f.player, 4000), add(f.other, 2000), add(f.player, 500, { status: 'paid', updatedBy: f.player, updatedAt: previous }),
+    ])
+    const data = { sessionId: f.id }
+    await expect(call('settleAllPayments', f.player, data)).rejects.toMatchObject({ code: 'permission-denied' })
+    await expect(call('settleAllPayments', f.admin, data)).resolves.toEqual({ paid: 2 })
+    await expect(call('settleAllPayments', f.admin, data)).resolves.toEqual({ paid: 0 })
+    for (const ref of [first, second]) expect((await ref.get()).data()).toMatchObject({ status: 'paid', updatedBy: f.admin })
+    expect((await paid.get()).data()).toMatchObject({ updatedBy: f.player })
+    expect((await paid.get()).data().updatedAt.toDate()).toEqual(previous)
+    expect((await events(f)).map(({ type, entityId, details }) => [type, entityId, details.pendingAmountDelta]).sort((a, b) => a[2] - b[2]))
+      .toEqual([['settlement_paid', first.id, -4000], ['settlement_paid', second.id, -2000]])
+    await call('setSettlementStatus', f.admin, { settlementId: second.id, status: 'pending' })
+    expect((await second.get()).data().status).toBe('pending')
+    expect((await first.get()).data().status).toBe('paid')
+  })
+
   it('respeta el admin transferido y rechaza pagos de partidas sin cerrar', async () => {
     const f = await fixture()
     const ref = db.collection('settlements').doc()

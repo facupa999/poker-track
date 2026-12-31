@@ -142,6 +142,31 @@ it('conserva las páginas cargadas cuando cambia la primera y al reabrir una par
   }
 }, 30000)
 
+it('lista en el historial las partidas sin fichas finales y las excluye de estadísticas y exportaciones', async () => {
+  const live = (listen) => new Promise((resolve, reject) => {
+    const stop = listen((rows, fromCache) => {
+      if (fromCache) return
+      stop()
+      resolve(rows)
+    }, reject)
+  })
+  const filters = { from: '2026-08-01', to: '2026-08-31' }
+  const unrecorded = server.collection('sessions').doc('unrecorded')
+  await unrecorded.set({
+    name: 'Sin fichas', status: 'unrecorded', location: 'Casa de Juan', playerIds: ['player'], players: [{ userId: 'player' }],
+    closedAt: Timestamp.fromDate(new Date('2026-08-23T12:00:00Z')).toDate(),
+  })
+  await server.doc('buyins/unrecorded-buy').set({ sessionId: 'unrecorded', playerId: 'player', status: 'confirmed', amount: 9000 })
+  try {
+    const history = await live((next, fail) => listenPlayerResults('player', filters, (page) => next(page.rows, page.fromCache), fail))
+    expect(history).toEqual([expect.objectContaining({ sessionId: 'unrecorded', unrecorded: true, net: 0 })])
+    expect(await live((next, fail) => listenMonthlyResults('player', filters, next, fail))).toEqual([])
+    expect(await getAllPlayerResults('player', filters)).toEqual([])
+  } finally {
+    await unrecorded.delete()
+  }
+}, 30000)
+
 it('muestra sin conexión el historial y las estadísticas ya consultados', async () => {
   const filters = { from: '2026-09-07', to: '2026-09-07', table: 'place:Casa de Sofía' }
   /** Resolves with the live rows, then with the cached ones after losing the connection. */

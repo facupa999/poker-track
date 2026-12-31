@@ -84,8 +84,12 @@
             <span class="card-meta">
               {s.players} jugadores · Cierre: {formatDay(s.closedAt) || 'Fecha no registrada'}
             </span>
-            <span class="result" class:positive={s.net > 0} class:negative={s.net < 0}>Tu resultado: {formatSignedMoney(s.net)}</span>
-            <span class="card-meta">Compras: {formatMoney(s.buyins)} · Fichas al salir: {formatMoney(s.cashouts)}</span>
+            {#if s.unrecorded}
+              <span class="unrecorded">Sin fichas finales · No cuenta en tus estadísticas</span>
+            {:else}
+              <span class="result" class:positive={s.net > 0} class:negative={s.net < 0}>Tu resultado: {formatSignedMoney(s.net)}</span>
+              <span class="card-meta">Compras: {formatMoney(s.buyins)} · Fichas al salir: {formatMoney(s.cashouts)}</span>
+            {/if}
           </button>
         {/each}
       </div>
@@ -161,6 +165,7 @@
   .card-location { font-size: 0.9rem; color: var(--text); }
   .card-meta { font-size: 0.875rem; color: var(--text-secondary); }
   .result { margin-top: 0.3rem; font-size: 1.12rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+  .unrecorded { margin-top: 0.3rem; font-size: 0.9rem; font-weight: 650; }
   .positive { color: var(--success); }
   .negative { color: var(--danger); }
   .list-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 0.75rem; }

@@ -102,6 +102,7 @@ type ResultRow = PlayerTotals & {
   players: number
   closedAt: DateValue
   net: number
+  unrecorded?: boolean
 }
 type ResultPage = { rows: ResultRow[], cursor: import('firebase/firestore').QueryDocumentSnapshot | null }
 type LiveResults = { rows: ResultRow[], hasMore: boolean, fromCache: boolean }

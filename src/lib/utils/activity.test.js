@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activityDescription, buildActivity } from './activity.js'
+import { activityDescription, activityTitle, buildActivity } from './activity.js'
 const session = { id: 's', createdBy: 'admin', players: [{ userId: 'admin', displayName: 'Admin' }] }
 
 describe('cronología de movimientos', () => {
@@ -18,6 +18,14 @@ describe('cronología de movimientos', () => {
     const cancelled = rows.find((event) => event.type === 'buyin_cancelled')
     expect(cancelled).toMatchObject({ occurredAt: null, actorName: 'Autor no registrado', details: { reason: 'Duplicada' } })
     expect(rows.find((event) => event.type === 'buyin_created')?.actorName).toBe('Admin')
+  })
+
+  it('registra una sola vez el cierre sin fichas finales', () => {
+    const event = { id: 'e', entityId: 's', type: 'session_unrecorded', occurredAt: { seconds: 1 }, details: { preservedCashouts: 1 } }
+    const rows = buildActivity({ session: { ...session, status: 'unrecorded' }, events: [event] })
+    expect(rows.map((row) => row.type)).toEqual(['session_unrecorded', 'session_created'])
+    expect(activityTitle(event)).toBe('Partida cerrada sin fichas finales')
+    expect(activityDescription(event)).toBe('1 monto conservado como borrador')
   })
 
   it('prefiere el evento permanente al dato mutable y explica las correcciones', () => {

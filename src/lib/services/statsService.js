@@ -1,5 +1,6 @@
 import { httpsCallable } from 'firebase/functions'
 import { collection, doc, documentId, getDoc, getDocs, getDocsFromServer, limit, onSnapshot, orderBy, query, startAfter, where } from 'firebase/firestore'
+import { FINISHED_STATUSES } from '../../../functions/constants.js'
 import { db, functions } from '../firebase.js'
 import { buildPlayerResults, filterMonthlyResults, resultDateBounds, storedPlayerResult, tableOptions } from '../utils/playerStats.js'
 
@@ -9,12 +10,12 @@ const movements = ['buyins', 'cashouts', 'earlyExits']
 const documents = (snapshot) => snapshot.docs.map((doc) => ({ rows: doc.data().rows }))
 
 /** @param {string} userId @param {ResultFilters} [filters] */
-function resultsQuery(userId, filters = {}) {
+function resultsQuery(userId, filters = {}, status = where('status', '==', 'closed')) {
   const { lower, upper } = resultDateBounds(filters)
   const { table = '' } = filters
   const constraints = [
     where('playerIds', 'array-contains', userId),
-    where('status', '==', 'closed'),
+    status,
     orderBy('closedAt', 'desc'),
   ]
   if (lower || upper) constraints.push(where('closedAt', '>=', lower || new Date('0001-01-01T00:00:00Z')))
@@ -38,7 +39,8 @@ async function buildPage(userId, snapshot, count, read) {
   for (let offset = 0; offset < docs.length; offset += pageSize) {
     const sessions = docs.slice(offset, offset + pageSize).map((doc) =>
       /** @type {ResultSession} */ ({ ...doc.data(), id: doc.id }))
-    const ids = sessions.filter((session) => !storedPlayerResult(session, userId)).map((session) => session.id)
+    const ids = sessions.filter((session) => session.status === 'closed' && !storedPlayerResult(session, userId))
+      .map((session) => session.id)
     const snapshots = ids.length ? await Promise.all(movements.map((name) =>
       read(query(collection(db, name), where('playerId', '==', userId), where('sessionId', 'in', ids))))) : []
     const [buys, outs, exits] = snapshots.map((result) => result.docs.map((doc) => doc.data()))
@@ -54,6 +56,7 @@ async function buildPage(userId, snapshot, count, read) {
 }
 
 /**
+ * The history also lists games closed without final chips. Statistics and exports leave them out.
  * @param {string} userId
  * @param {ResultFilters} filters
  * @param {(page: LiveResults) => void} onPage
@@ -65,7 +68,7 @@ export function listenPlayerResults(userId, filters, onPage, onError, count = pa
     return listenMonthlyResults(userId, filters, (rows, fromCache) =>
       onPage({ rows: rows.slice(0, count), hasMore: rows.length > count, fromCache }), onError)
   }
-  const q = query(resultsQuery(userId, filters), limit(count + 1))
+  const q = query(resultsQuery(userId, filters, where('status', 'in', FINISHED_STATUSES)), limit(count + 1))
   let revision = 0
   const stop = onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {
     if (snapshot.metadata.fromCache && count > pageSize) return

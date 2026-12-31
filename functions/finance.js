@@ -5,6 +5,7 @@ export const MAX_TRANSACTION_AMOUNT = 100_000_000
 export const MAX_CANCEL_REASON_LENGTH = 240
 export const MAX_HOST_NAME_LENGTH = 80
 export const BUYIN_REQUEST_COOLDOWN_MS = 30_000
+const DAY_MS = 24 * 60 * 60 * 1000
 
 export function isValidAmount(amount, { allowZero = false } = {}) {
   return Number.isSafeInteger(amount)
@@ -88,6 +89,12 @@ export function sessionStage(session) {
 
 export function isSessionOpenForPlay(session) {
   return isActiveSessionStatus(session?.status) && sessionStage(session) === 'active'
+}
+
+// A game closed or corrected days later still belongs to the night it was played, so its date never goes beyond
+// 24 hours after its creation. It keeps the time of day, so each closing differs and cash payments notice a new one.
+export function closingMillis(createdAtMs, nowMs = Date.now()) {
+  return Number.isFinite(createdAtMs) ? createdAtMs + (nowMs - createdAtMs) % DAY_MS : nowMs
 }
 
 export function normalizeCashoutAmounts(players, amounts) {

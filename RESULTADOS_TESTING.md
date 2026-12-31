@@ -34,6 +34,14 @@ El chequeo estricto de Svelte terminó sin errores ni advertencias y la compilac
 
 También se recorrieron las pantallas en teléfono, a 680 px y en escritorio, con los temas claro y oscuro: creación, compras, salidas anticipadas, cierre con nueve jugadores, pagos, historial, estadísticas, perfil y propuestas.
 
+### U7 y R4, sin publicar
+
+Pasaron las 106 pruebas unitarias, las 75 de reglas e integración y las 9 de Playwright en Chrome con emuladores de Firebase. El chequeo estricto de Svelte terminó sin errores ni advertencias y la compilación se completó correctamente.
+
+La prueba nueva del navegador usa dos cuentas y una partida de hace tres días con una compra pendiente. La cierra sin fichas finales, comprueba el historial y las estadísticas, la reabre, la cierra con resultados y marca todos los pagos juntos.
+
+Se revisaron las pantallas cambiadas en teléfono y en escritorio, con los temas claro y oscuro. A 320 px no hubo desborde horizontal. Esta versión no se probó en producción. Allí solo se comprobó, con consultas de lectura, que los índices actuales alcanzan para el historial nuevo.
+
 ## Validación local del 24/12/2026
 
 Pasaron las 79 pruebas unitarias, las 65 de reglas e integración y las 5 de Playwright en Chrome con emuladores de Firebase. Se verificaron los reintentos tras perder la respuesta y recargar, el registro mediante invitación con QR, la actualización del historial paginado y las estadísticas al cerrar y reabrir una partida.

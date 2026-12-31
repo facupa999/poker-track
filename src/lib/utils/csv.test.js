@@ -31,6 +31,17 @@ describe('exportación CSV de partidas', () => {
     expect(csv).toContain('"Ana";"Beto";"500";"Confirmado"')
   })
 
+  it('deja sin resultado a una partida cerrada sin fichas finales', () => {
+    const csv = sessionToCSV({
+      session: { name: 'Partida', status: 'unrecorded', players: [{ userId: 'ana', displayName: 'Ana', seatNumber: 1 }] },
+      buyins: [{ playerId: 'ana', amount: 1000, status: 'confirmed' }],
+      cashouts: [],
+      transfers: [],
+    })
+    expect(csv).toContain('"Estado";"Cerrada sin fichas finales"')
+    expect(csv).toContain('"1";"Ana";"Registrado";"1000";"1000";"";""')
+  })
+
   it('escapa comillas y neutraliza fórmulas en todos los nombres', () => {
     const formula = '=HYPERLINK("x")'
     const cell = '"\'=HYPERLINK(""x"")"'
