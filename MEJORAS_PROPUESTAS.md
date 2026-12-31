@@ -18,7 +18,7 @@ Ejemplo:
 
 ## Revisión del 30/12/2026
 
-Se recorrió la aplicación con emuladores, en teléfono y en escritorio. El resultado son las mejoras U5, U6 y R3. Para publicarlas hay que desplegar Functions, reglas, índices y Hosting juntos, porque **Quitar jugador** y **Anular partida** usan Functions nuevas.
+Se recorrió la aplicación con emuladores, en teléfono y en escritorio. El resultado son las mejoras U5, U6 y R3, publicadas ese mismo día. La comprobación en el sitio publicado está en `RESULTADOS_TESTING.md`.
 
 ## Revisión del 24/12/2026
 
@@ -27,13 +27,13 @@ Las correcciones se validaron en el entorno local. Para publicarlas hay que desp
 ## Backlog
 
 - [x] **~~U5 — Corregir la mesa cuando alguien no vino o la partida se creó por error~~**
-  - Aplicada: 30/12/2026, cambios locales; requiere desplegar Functions y Hosting.
+  - Aplicada: 30/12/2026, commit `d442abd`.
   - [x] Quitar a un jugador que solo tiene la entrada inicial. Su compra se anula y la cronología conserva el movimiento.
   - [x] Anular una partida en juego sin salidas ni pagos registrados. Deja de aparecer en el inicio, el historial y las estadísticas.
   - [x] Explicar lo ocurrido a quien tenía la partida abierta en otro dispositivo.
 
 - [x] **~~U6 — Simplificar la creación, el cierre y los pagos desde el teléfono~~**
-  - Aplicada: 30/12/2026, cambios locales.
+  - Aplicada: 30/12/2026, commit `d442abd`.
   - [x] Sumar con un toque a quienes jugaron hace poco y contar al invitado escrito aunque no se presione **Agregar**.
   - [x] Mostrar el pozo primero, compactar las tarjetas de jugadores y ocultar el panel de pendientes cuando está vacío.
   - [x] Mantener a la vista la diferencia con el pozo al cargar fichas y completar con $0 a quienes faltan cuando el total ya coincide.
@@ -43,7 +43,7 @@ Las correcciones se validaron en el entorno local. Para publicarlas hay que desp
   - [x] Unificar importes, fechas y términos: fichas en lugar de cash-out.
 
 - [x] **~~R3 — Corregir errores y mensajes confusos~~**
-  - Aplicada: 30/12/2026, cambios locales.
+  - Aplicada: 30/12/2026, commit `d442abd`.
   - [x] Mostrar en español los errores que llegaban en inglés o con códigos técnicos.
   - [x] Cerrar la sesión sin conexión sin que la pantalla quede esperando.
   - [x] Recargar una vez las pestañas abiertas durante un despliegue, cuando piden archivos que ya no existen.

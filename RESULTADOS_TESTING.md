@@ -3,6 +3,29 @@
 App: https://poker-track-ebb4e.web.app
 Inicio del registro: 02/08/2026
 
+## Cambios publicados y validados — 30/12/2026
+
+U5, U6 y R3 fueron publicadas desde el commit `d442abd`, que también incluye la consulta sin conexión del historial y las estadísticas y el descarte de intentos sin confirmar. `npm run deploy` repitió todos los controles antes de publicar.
+
+| Verificación en el sitio publicado | Resultado | Detalle |
+|---|---|---|
+| Functions | ✅ Passed | Las 32 están activas en Node 22, incluidas las nuevas `removePlayer` y `cancelSession`. No registraron errores desde el despliegue. |
+| Acceso sin cuenta | ✅ Passed | Las 26 Functions que llama la aplicación rechazan la llamada. Firestore no permite leer datos ni Storage listar fotos. |
+| Cabeceras | ✅ Passed | `/` y `/index.html` responden `Cache-Control: no-cache`; los archivos de `/assets/`, `immutable`. |
+| Sin conexión | ✅ Passed | La aplicación guardada abre y navega sin red. |
+| Pestaña anterior al despliegue | ✅ Passed | Se recarga una sola vez y continúa en la misma pantalla. |
+| Pantallas públicas | ✅ Passed | Ingreso, registro y página inexistente a 320, 390 y 1280 px, sin errores ni desborde horizontal. |
+| Datos existentes | ✅ Passed | Inicio, historial, estadísticas, perfil, propuestas y una partida cerrada, con una cuenta real. |
+| Partida completa | ✅ Passed | Creación, compra y su cancelación, quitar jugador, alta tardía, enlace de invitación, salida rechazada, cierre con diferencia, pagos registrados y deshechos, reapertura y anulación. |
+
+La partida de prueba usó solo invitados y quedó anulada. El historial y las estadísticas volvieron a los valores anteriores.
+
+Quedan por verificar:
+
+- En dispositivos reales, la instalación de la PWA y la recepción y apertura de notificaciones.
+- En producción, aceptar una invitación desde otra cuenta. También confirmar una salida anticipada y un pago anticipado, porque una partida que los tiene no se puede anular. Las pruebas con emuladores cubren estos casos.
+- En una planilla en español, las columnas y los acentos de los CSV.
+
 ## Validación local del 30/12/2026
 
 Pasaron las 100 pruebas unitarias, las 71 de reglas e integración y las 8 de Playwright en Chrome con emuladores de Firebase. La prueba nueva del navegador quita a un jugador que tenía la partida abierta, anula la partida y cierra la sesión sin conexión.
@@ -10,14 +33,6 @@ Pasaron las 100 pruebas unitarias, las 71 de reglas e integración y las 8 de Pl
 El chequeo estricto de Svelte terminó sin errores ni advertencias y la compilación de producción se completó correctamente. npm informó un aviso de severidad baja en `@grpc/grpc-js`, que llega con Firebase y afecta a servidores gRPC. La aplicación no los usa y resolverlo exige pasar a Firebase 13. Functions no tuvo avisos.
 
 También se recorrieron las pantallas en teléfono, a 680 px y en escritorio, con los temas claro y oscuro: creación, compras, salidas anticipadas, cierre con nueve jugadores, pagos, historial, estadísticas, perfil y propuestas.
-
-Quedan por verificar:
-
-- En dispositivos reales, la instalación de la PWA y la recepción y apertura de notificaciones.
-- En el sitio publicado, la cabecera `Cache-Control: no-cache` de `/` y `/index.html`. El emulador de Hosting no aplica en Windows las cabeceras de `firebase.json`.
-- En una planilla en español, las columnas y los acentos de los CSV.
-
-Esta validación no incluyó un despliegue.
 
 ## Validación local del 24/12/2026
 
