@@ -22,6 +22,10 @@ En el código, `closed` significa que los resultados se conocen. Toda consulta q
 
 Publicá Functions y Hosting juntos. Una pestaña con la versión anterior muestra estas partidas como si siguieran en juego hasta que se recarga, y el servidor rechaza los cambios que intente.
 
+## Publicar una Function nueva
+
+Google puede tardar unos minutos en aceptar llamadas con cuenta a una Function recién creada. Mientras tanto la aplicación muestra "No se pudo…", no se guarda nada y Cloud Run registra `The request was not authorized to invoke this service`. Una llamada sin cuenta puede responder bien antes de que el permiso termine de propagarse, así que no alcanza para darla por lista. Esperá y reintentá antes de buscar un error en el código. Las Functions que ya existían no tienen esta demora.
+
 ## Historial y registro de movimientos
 
 Los movimientos nuevos se guardan en `sessions/{sessionId}/activity` junto con cada operación, en la misma transacción o lote. Incluyen autor, nombre visible en ese momento, fecha del servidor, importes y motivos disponibles. Los miembros de la partida y el administrador global pueden leerlos. Las escrituras pasan por Functions.

@@ -3,6 +3,22 @@
 App: https://poker-track-ebb4e.web.app
 Inicio del registro: 02/08/2026
 
+## Cambios publicados y validados — 31/12/2026
+
+U7 y R4 fueron publicadas desde el commit `8d8eb03`. Antes de publicar se repitieron todos los controles de `npm run deploy`.
+
+| Verificación en el sitio publicado | Resultado | Detalle |
+|---|---|---|
+| Functions | ✅ Passed | Las 34 están activas en Node 22, incluidas las nuevas `closeWithoutResults` y `settleAllPayments`. No registraron errores desde el despliegue. |
+| Acceso sin cuenta | ✅ Passed | Las 28 Functions que llama la aplicación rechazan la llamada. Firestore no permite leer datos. |
+| Pestaña anterior al despliegue | ✅ Passed | Sigue funcionando con la versión anterior y al recargarla toma la nueva. |
+| Partidas viejas | ✅ Passed | Las cinco que seguían abiertas mostraban el aviso y se cerraron sin fichas finales desde la aplicación. Figuran en Historial en la fecha en que se jugaron. Estadísticas no cambió. |
+| Pagos de toda la mesa | ✅ Passed | En una partida de prueba, **Marcar todo como pagado** saldó los dos pagos juntos y cada uno se pudo deshacer. |
+
+El primer cierre se intentó 45 segundos después del despliegue y Google lo rechazó, porque el permiso de la Function nueva todavía no se había propagado. La aplicación mostró el error, la partida no cambió y el reintento funcionó. La explicación está en `OPERATIONS.md`.
+
+La partida de prueba usó solo invitados y quedó anulada. Siguen pendientes las verificaciones en dispositivos reales y con otra cuenta que se detallan en la publicación del 30/12/2026.
+
 ## Cambios publicados y validados — 30/12/2026
 
 U5, U6 y R3 fueron publicadas desde el commit `d442abd`, que también incluye la consulta sin conexión del historial y las estadísticas y el descarte de intentos sin confirmar. `npm run deploy` repitió todos los controles antes de publicar.
@@ -34,13 +50,13 @@ El chequeo estricto de Svelte terminó sin errores ni advertencias y la compilac
 
 También se recorrieron las pantallas en teléfono, a 680 px y en escritorio, con los temas claro y oscuro: creación, compras, salidas anticipadas, cierre con nueve jugadores, pagos, historial, estadísticas, perfil y propuestas.
 
-### U7 y R4, sin publicar
+### U7 y R4
 
 Pasaron las 106 pruebas unitarias, las 75 de reglas e integración y las 9 de Playwright en Chrome con emuladores de Firebase. El chequeo estricto de Svelte terminó sin errores ni advertencias y la compilación se completó correctamente.
 
 La prueba nueva del navegador usa dos cuentas y una partida de hace tres días con una compra pendiente. La cierra sin fichas finales, comprueba el historial y las estadísticas, la reabre, la cierra con resultados y marca todos los pagos juntos.
 
-Se revisaron las pantallas cambiadas en teléfono y en escritorio, con los temas claro y oscuro. A 320 px no hubo desborde horizontal. Esta versión no se probó en producción. Allí solo se comprobó, con consultas de lectura, que los índices actuales alcanzan para el historial nuevo.
+Se revisaron las pantallas cambiadas en teléfono y en escritorio, con los temas claro y oscuro. A 320 px no hubo desborde horizontal.
 
 ## Validación local del 24/12/2026
 
