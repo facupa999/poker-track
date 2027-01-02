@@ -13,6 +13,7 @@
   import { readDraft, writeDraft } from '../lib/utils/localDraft.js'
   import { formatMoney } from '../lib/utils/format.js'
   import { withPendingGuest } from '../lib/utils/playerOptions.js'
+  import { daysOpen } from '../lib/utils/daysOpen.js'
 
   const draftKey = `pokertrack:session-draft:${auth.currentUser?.uid}`
   const draft = readDraft(draftKey)
@@ -100,6 +101,16 @@
     window.addEventListener('pokertrack:notification-state', handler)
     return () => window.removeEventListener('pokertrack:notification-state', handler)
   })
+
+  /** @param {PokerSession} session */
+  function badgesOf(session) {
+    const days = daysOpen(session)
+    const badges = []
+    if (days > 0) badges.push(`Abierta hace ${days} ${days === 1 ? 'día' : 'días'}`)
+    if (session.status === 'active' && (session.stage || 'active') !== 'active') badges.push('Cierre en curso')
+    if (session.status === 'unrecorded') badges.push('Sin fichas finales')
+    return badges
+  }
 
   /** @param {string} path */
   function navigate(path) {
@@ -248,9 +259,12 @@
     {:else}
       <div class="session-list">
         {#each visibleSessions as session (session.id)}
-          <button class="session-card" onclick={() => push(`/session/${session.id}`)}>
+          {@const badges = badgesOf(session)}
+          <button class="session-card" class:stale={daysOpen(session) > 0} onclick={() => push(`/session/${session.id}`)}>
             <span class="card-name">{session.name || 'Fecha no disponible'}</span>
-            {#if session.status === 'active' && session.stage && session.stage !== 'active'}<span class="closing-badge">Cierre en curso</span>{/if}
+            {#if badges.length > 0}
+              <span class="badges">{#each badges as badge (badge)}<span class="badge">{badge}</span>{/each}</span>
+            {/if}
             <span class="card-meta">
               {#if session.location}<strong>{session.location}</strong> · {/if}
               {#if session.groupName}<strong>{session.groupName}</strong> · {/if}
@@ -347,8 +361,10 @@
   .session-card::after { content: '→'; position: absolute; right: 1.2rem; top: 50%; translate: 0 -50%; color: var(--link); font-size: 1.2rem; }
   .session-card:not(:disabled):hover { border-color: color-mix(in srgb, var(--link) 45%, var(--border)); box-shadow: var(--shadow); transform: translateY(-2px); }
   .session-card::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--success); }
+  .session-card.stale::before { background: var(--warning); }
   .card-name { font-weight: 780; letter-spacing: -0.015em; }
-  .closing-badge { width: fit-content; padding: 0.2rem 0.45rem; color: var(--warning-text); background: var(--warning-bg); border-radius: 999px; font-size: 0.72rem; font-weight: 750; }
+  .badges { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  .badge { padding: 0.2rem 0.45rem; color: var(--warning-text); background: var(--warning-bg); border-radius: 999px; font-size: 0.72rem; font-weight: 750; }
   .card-meta { font-size: 0.875rem; color: var(--text-secondary); line-height: 1.45; }
   .fab { display: none; position: fixed; bottom: calc(1.25rem + var(--safe-b)); right: 1.25rem; width: 58px; height: 58px; border-radius: 18px; background: var(--accent); color: white; font-size: 1.8rem; border: none; box-shadow: var(--shadow-lg); place-items: center; z-index: 10; }
   label { font-size: 0.9rem; font-weight: 600; }

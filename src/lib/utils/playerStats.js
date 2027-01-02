@@ -1,3 +1,4 @@
+import { FINISHED_STATUSES } from '../../../functions/constants.js'
 import { totalPlayerResults } from '../../../functions/playerResults.js'
 import { timestampMillis } from '../../../functions/resultStats.js'
 
@@ -30,12 +31,14 @@ export function buildPlayerResults(userId, sessions, buyins = [], cashouts = [],
     }
   }
 
-  return sessions.filter((session) => session.status === 'closed').map((session) => {
-    const movements = movementsBySession.get(session.id)
-    const result = storedPlayerResult(session, userId)
+  return sessions.filter((session) => FINISHED_STATUSES.includes(session.status)).map((session) => {
+    const unrecorded = session.status === 'unrecorded'
+    const movements = unrecorded ? undefined : movementsBySession.get(session.id)
+    const result = (!unrecorded && storedPlayerResult(session, userId))
       || (movements && totalPlayerResults(movements[0], movements[1], movements[2]).get(userId))
       || { buyins: 0, cashouts: 0 }
     return {
+      ...(unrecorded ? { unrecorded } : {}),
       sessionId: session.id, sessionName: session.name || 'Partida sin nombre',
       sessionLocation: session.location || '', closedAt: session.closedAt,
       groupId: session.groupId || '', groupName: session.groupName || '',

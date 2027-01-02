@@ -20,6 +20,14 @@ describe('resultados e historial', () => {
     expect(rows[0]).toMatchObject({ buyins: 4000, cashouts: 5000, net: 1000 })
   })
 
+  it('lista sin resultado una partida cerrada sin fichas finales aunque tenga compras', () => {
+    const rows = buildPlayerResults('u', [
+      { id: 'a', status: 'unrecorded', name: 'Sin fichas', players: [], playerResults: { u: { buyins: 1, cashouts: 9 } } },
+      { id: 'b', status: 'cancelled', players: [] },
+    ], [{ sessionId: 'a', playerId: 'u', status: 'confirmed', amount: 4000 }])
+    expect(rows).toEqual([expect.objectContaining({ sessionId: 'a', unrecorded: true, buyins: 0, cashouts: 0, net: 0 })])
+  })
+
   it('usa el día de Argentina y extremos inclusivos para los filtros', () => {
     const closedAt = at('2026-09-08T02:59:59Z')
     expect(sessionDateKey(closedAt)).toBe('2026-09-07')

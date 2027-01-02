@@ -1,10 +1,11 @@
 <script>
   import { ArrowDownLeft, ArrowRight, ArrowUpRight, Banknote, Check, Copy, Undo2, Share2 } from '@lucide/svelte'
-  import { markAsPaid, markAsUnpaid } from '../lib/services/settlementService.js'
+  import { markAllAsPaid, markAsPaid, markAsUnpaid } from '../lib/services/settlementService.js'
   import { getSettlementAlias } from '../lib/services/settlementAliasService.js'
   import { personalTransfers, summarizeTransfers, transferSummaryText } from '../lib/utils/transferSummary.js'
   import { userFacingError } from '../lib/utils/errors.js'
   import { formatMoney } from '../lib/utils/format.js'
+  import Modal from './Modal.svelte'
   import SettlementAliasForm from './SettlementAliasForm.svelte'
 
   /** @type {{sessionId: string, transfers: DisplayTransfer[], currentUserId: string, isAdmin: boolean, disabled?: boolean, preliminary?: boolean, syncing?: boolean, sessionName?: string, cashAction?: import('svelte').Snippet}} */
@@ -12,6 +13,8 @@
   let error = $state('')
   let confirmingId = $state('')
   let busyId = $state('')
+  let confirmingAll = $state(false)
+  let payingAll = $state(false)
   let copyMessage = $state('')
   let copyFailed = $state(false)
   let shareScope = $state('mine')
@@ -89,6 +92,21 @@
       error = userFacingError(cause, paid ? 'No se pudo registrar el pago' : 'No se pudo deshacer el pago')
     } finally {
       busyId = ''
+    }
+  }
+
+  async function payAll() {
+    if (payingAll || disabled || preliminary || syncing) return
+    payingAll = true
+    error = ''
+    try {
+      await markAllAsPaid(sessionId)
+      confirmingAll = false
+      confirmingId = ''
+    } catch (cause) {
+      error = userFacingError(cause, 'No se pudieron registrar los pagos')
+    } finally {
+      payingAll = false
     }
   }
 
@@ -212,6 +230,9 @@
         <SettlementAliasForm {sessionId} userId={currentUserId} disabled={disabled || syncing} />
       {/if}
       {@render cashAction?.()}
+      {#if isAdmin && !syncing && totals.pendingCount > 1}
+        <button class="secondary" onclick={() => { error = ''; confirmingAll = true }} disabled={disabled || Boolean(busyId)}><Check size={16} aria-hidden="true" /> Marcar todo como pagado</button>
+      {/if}
     </div>
   {/if}
   {#if !syncing}
@@ -231,7 +252,7 @@
         {/if}
       </div>
     {/if}
-    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if error && !confirmingAll}<p class="error" role="alert">{error}</p>{/if}
     {#if pending.length === 0 && paid.length === 0}
       <p class="empty">{transfers.length === 0 ? 'No se necesitan transferencias.' : 'No hay pagos para esta vista.'}</p>
     {/if}
@@ -264,9 +285,22 @@
   {#if copyMessage}<p class="copy-feedback" class:error={copyFailed} role={copyFailed ? 'alert' : 'status'}>{copyMessage}</p>{/if}
 </section>
 
+{#if confirmingAll && totals.pendingCount > 0}
+  <Modal title="Marcar todo como pagado" onClose={() => confirmingAll = false} closeDisabled={payingAll}>
+    <p class="confirm-copy">Usalo cuando ya arreglaron todas las cuentas. Se {totals.pendingCount === 1 ? 'marca el pago pendiente' : `marcan los ${totals.pendingCount} pagos pendientes`} de la mesa, por {formatMoney(totals.pendingAmount)}. Cada uno se puede deshacer.</p>
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    <div class="confirm-actions">
+      <button class="secondary" onclick={() => confirmingAll = false} disabled={payingAll}>Volver</button>
+      <button onclick={payAll} disabled={payingAll || disabled}>{payingAll ? 'Guardando…' : 'Marcar todo como pagado'}</button>
+    </div>
+  </Modal>
+{/if}
+
 <style>
   .transfer-list { padding-block: 0.75rem; }
   .toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.65rem 1rem; margin-bottom: 0.85rem; }
+  .confirm-copy { margin: 0; color: var(--text-secondary); font-size: 0.9rem; }
+  .confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.75rem; }
   .payment-tools { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.85rem; }
   h3 { margin: 0; font-size: clamp(1.3rem, 4vw, 1.65rem); line-height: 1.2; letter-spacing: -0.035em; }
   .preview-note { margin-bottom: 0.75rem; padding: 0.65rem 0.8rem; background: var(--warning-bg); color: var(--warning-text); border-radius: var(--radius-sm); font-size: 0.85rem; }

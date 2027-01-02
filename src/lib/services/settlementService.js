@@ -46,6 +46,11 @@ export async function markAsUnpaid(settlementId) {
 }
 
 /** @param {string} sessionId */
+export async function markAllAsPaid(sessionId) {
+  await httpsCallable(functions, 'settleAllPayments')({ sessionId })
+}
+
+/** @param {string} sessionId */
 const cashKey = (sessionId) => `pokertrack:cash-payment:${auth.currentUser?.uid}:${sessionId}`
 
 /** @param {string} sessionId @returns {CashPayment | null} */

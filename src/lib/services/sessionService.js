@@ -11,6 +11,7 @@ import {
   limit,
 } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
+import { FINISHED_STATUSES } from '../../../functions/constants.js'
 import { discardRequest, pendingRequest, sendRecoverableRequest } from '../utils/recoverableRequest.js'
 
 const col = collection(db, 'sessions')
@@ -66,6 +67,11 @@ export async function cancelSession(sessionId) {
   await httpsCallable(functions, 'cancelSession')({ sessionId })
 }
 
+/** @param {{sessionId: string, draftEdits?: Record<string, number|null>}} options */
+export async function closeWithoutResults({ sessionId, draftEdits = {} }) {
+  await httpsCallable(functions, 'closeWithoutResults')({ sessionId, draftEdits })
+}
+
 /** @param {{sessionId: string, newAdminId: string}} options */
 export async function transferSessionAdmin({ sessionId, newAdminId }) {
   const transfer = httpsCallable(functions, 'transferSessionAdmin')
@@ -114,7 +120,7 @@ function historyQuery(userId) {
   return query(
     col,
     where('playerIds', 'array-contains', userId),
-    where('status', '==', 'closed'),
+    where('status', 'in', FINISHED_STATUSES),
     orderBy('closedAt', 'desc')
   )
 }
@@ -148,9 +154,11 @@ export function listenHistory(userId, callback, onError, resultLimit = 25) {
 
 /** @param {string} status @param {(sessions: PokerSession[]) => void} callback @param {ErrorHandler} onError */
 export function listenManagedSessions(status, callback, onError, resultLimit = 25) {
-  const dateField = status === 'closed' ? 'closedAt' : 'createdAt'
+  const [filter, dateField] = status === 'closed'
+    ? [where('status', 'in', FINISHED_STATUSES), 'closedAt']
+    : [where('status', '==', status), 'createdAt']
   return onSnapshot(
-    query(col, where('status', '==', status), orderBy(dateField, 'desc'), limit(resultLimit + 1)),
+    query(col, filter, orderBy(dateField, 'desc'), limit(resultLimit + 1)),
     (snap) => callback(snap.docs.map((item) => /** @type {PokerSession} */ ({ ...item.data(), id: item.id }))),
     onError
   )

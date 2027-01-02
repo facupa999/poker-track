@@ -4,6 +4,7 @@ import { timestampMillis } from './playerStats.js'
 /** @type {Record<string, string>} */
 const titles = {
   session_created: 'Partida creada', session_closed: 'Partida cerrada', session_cancelled: 'Partida anulada',
+  session_unrecorded: 'Partida cerrada sin fichas finales',
   player_added: 'Jugador agregado', player_removed: 'Jugador quitado de la mesa',
   guest_linked: 'Asiento de invitado vinculado',
   admin_changed: 'Administración transferida', player_reactivated: 'Jugador reactivado',

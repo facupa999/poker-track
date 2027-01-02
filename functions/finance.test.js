@@ -6,6 +6,7 @@ import {
   buyinRequestId,
   canCreateBuyinForPlayer,
   cashoutDocumentId,
+  closingMillis,
   confirmedContribution,
   currentAdminId,
   formatSessionName,
@@ -35,6 +36,17 @@ describe('dominio financiero de Functions', () => {
 
   it('genera el nombre de sesión con fecha y hora de Buenos Aires', () => {
     expect(formatSessionName(new Date('2026-08-20T03:45:00Z'))).toBe('20/08/2026 00:45')
+  })
+
+  it('fecha un cierre tardío dentro del día en que se jugó la partida', () => {
+    const createdAt = Date.parse('2026-08-30T19:43:00Z')
+    for (const [now, expected] of [
+      ['2026-08-31T05:10:00Z', '2026-08-31T05:10:00Z'],
+      ['2026-10-04T23:09:41.540Z', '2026-08-30T23:09:41.540Z'],
+      ['2026-10-05T12:00:00Z', '2026-08-31T12:00:00Z'],
+      ['2026-08-30T19:42:59Z', '2026-08-30T19:42:59Z'],
+    ]) expect(closingMillis(createdAt, Date.parse(now))).toBe(Date.parse(expected))
+    expect(closingMillis(undefined, createdAt)).toBe(createdAt)
   })
 
   it('normaliza el nombre opcional de la casa', () => {

@@ -5,7 +5,7 @@ import { getAuth } from 'firebase-admin/auth'
 import { initializeApp } from 'firebase-admin/app'
 import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore'
 import { logger } from 'firebase-functions'
-import { INITIAL_BUYIN_AMOUNT } from './constants.js'
+import { FINISHED_STATUSES, INITIAL_BUYIN_AMOUNT } from './constants.js'
 import {
   MAX_CANCEL_REASON_LENGTH,
   MAX_HOST_NAME_LENGTH,
@@ -20,6 +20,7 @@ import {
   formatSessionName,
   isCurrentExit,
   isValidAmount,
+  closingMillis,
   isActiveSessionStatus,
   sessionStage,
   normalizeCashoutAmounts,
@@ -120,9 +121,13 @@ function assertCurrentAdmin(session, actor, message = 'Solo el admin puede reali
   if (!canManageSession(session, actor)) throw new HttpsError('permission-denied', message)
 }
 
-function assertSessionOpenForPlay(session) {
+function assertSessionActive(session) {
   if (session.status === 'cancelled') throw new HttpsError('failed-precondition', 'La partida fue anulada')
   if (!isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
+}
+
+function assertSessionOpenForPlay(session) {
+  assertSessionActive(session)
   if (sessionStage(session) !== 'active') {
     throw new HttpsError('failed-precondition', 'La partida está en proceso de cierre')
   }
@@ -1140,7 +1145,7 @@ export const setSessionStage = onCall(CALLABLE_OPTIONS, async (request) => {
     if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
     const session = sessionSnap.data()
     assertCurrentAdmin(session, request.auth, 'Solo el admin puede cambiar la etapa de cierre')
-    const reopening = session.status === 'closed' && requestedStage === 'active'
+    const reopening = FINISHED_STATUSES.includes(session.status) && requestedStage === 'active'
     if (!reopening && !isActiveSessionStatus(session.status)) throw new HttpsError('failed-precondition', 'La partida ya fue cerrada')
 
     if (requestedStage === 'cashout') {
@@ -1171,7 +1176,7 @@ export const setSessionStage = onCall(CALLABLE_OPTIONS, async (request) => {
     const cashoutDraft = buildCashoutDraft(session.players || [], previousCashouts, draftEdits)
     if (!cashoutDraft) throw new HttpsError('invalid-argument', 'El borrador contiene montos inválidos o jugadores desconocidos')
 
-    if (reopening) {
+    if (session.status === 'closed') {
       const settlements = await transaction.get(db.collection('settlements').where('sessionId', '==', sessionId))
       removeClosedSession(db, transaction, sessionId, session)
       for (const settlement of settlements.docs) {
@@ -1465,7 +1470,7 @@ async function finalizeSessionRequest(request) {
 
     const transfers = calculateTransfers(session.players, buyins, cashouts, earlyExits, advancePayments)
     for (const transfer of transfers) writePendingSettlement(transaction, sessionId, transfer)
-    const closedAt = Timestamp.now()
+    const closedAt = Timestamp.fromMillis(closingMillis(session.createdAt?.toMillis()))
     const playerResults = summarizeSessionPlayers(session.players, buyins, cashouts, earlyExits)
     indexClosedSession(db, transaction, sessionId, { ...session, closedAt, playerResults })
     transaction.update(sessionRef, {
@@ -1483,6 +1488,39 @@ async function finalizeSessionRequest(request) {
     return { transfers }
   })
 }
+
+// For games that were played but nobody wrote down the final chips. Pending requests don't block it because
+// nothing is settled, and reopening the game recovers everything.
+export const closeWithoutResults = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'closeWithoutResults')
+  const sessionId = validateSessionId(request.data?.sessionId)
+  const sessionRef = db.collection('sessions').doc(sessionId)
+  const cashoutsQuery = db.collection('cashouts').where('sessionId', '==', sessionId)
+  return db.runTransaction(async (transaction) => {
+    const [sessionSnap, cashoutsSnap] = await Promise.all([
+      transaction.get(sessionRef),
+      transaction.get(cashoutsQuery),
+    ])
+    if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
+    const session = sessionSnap.data()
+    assertCurrentAdmin(session, request.auth, 'Solo el admin puede cerrar la partida')
+    if (session.status === 'unrecorded') return { status: 'unrecorded' }
+    assertSessionActive(session)
+    if (!cashoutsSnap.empty) {
+      throw new HttpsError('failed-precondition', 'Las fichas finales ya están guardadas. Cerrá la partida con ellas para no perder los resultados')
+    }
+    const cashoutDraft = buildCashoutDraft(session.players || [], session.cashoutDraft || [], request.data.draftEdits ?? {})
+    if (!cashoutDraft) throw new HttpsError('invalid-argument', 'El borrador contiene montos inválidos o jugadores desconocidos')
+    transaction.update(sessionRef, {
+      status: 'unrecorded',
+      closedAt: Timestamp.fromMillis(closingMillis(session.createdAt?.toMillis())),
+      closedBy: request.auth.uid,
+      cashoutDraft: cashoutDraft.length > 0 ? cashoutDraft : FieldValue.delete(),
+    })
+    recordActivity(transaction, sessionRef, session, request.auth.uid, 'session_unrecorded', { preservedCashouts: cashoutDraft.length })
+    return { status: 'unrecorded' }
+  })
+})
 
 export const recordSettlementCashPayment = onCall(CALLABLE_OPTIONS, async (request) => {
   await protectCallable(request, 'recordSettlementCashPayment')
@@ -1589,6 +1627,31 @@ export const setSettlementStatus = onCall(CALLABLE_OPTIONS, async (request) => {
     recordSettlementActivity(transaction, sessionRef, session, request.auth.uid, status === 'paid' ? 'settlement_paid' : 'settlement_reopened',
       settlement, settlementId, status === 'paid' ? -settlement.amount : settlement.amount)
     return { status }
+  })
+})
+
+// Friends usually settle everything at once. Each payment keeps its own mark, so any of them can still be undone.
+export const settleAllPayments = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'settleAllPayments')
+  const sessionId = validateSessionId(request.data?.sessionId)
+  const sessionRef = db.collection('sessions').doc(sessionId)
+  const settlementsQuery = db.collection('settlements').where('sessionId', '==', sessionId)
+  return db.runTransaction(async (transaction) => {
+    const [sessionSnap, settlementsSnap] = await Promise.all([
+      transaction.get(sessionRef),
+      transaction.get(settlementsQuery),
+    ])
+    if (!sessionSnap.exists) throw new HttpsError('not-found', 'La partida no existe')
+    const session = sessionSnap.data()
+    assertCurrentAdmin(session, request.auth, 'Solo el admin puede marcar todos los pagos')
+    if (session.status !== 'closed') throw new HttpsError('failed-precondition', 'Cerrá la partida antes de marcar los pagos')
+    const pending = settlementsSnap.docs.filter((doc) => doc.data().status === 'pending')
+    for (const doc of pending) {
+      const settlement = doc.data()
+      transaction.update(doc.ref, { status: 'paid', updatedAt: FieldValue.serverTimestamp(), updatedBy: request.auth.uid })
+      recordSettlementActivity(transaction, sessionRef, session, request.auth.uid, 'settlement_paid', settlement, doc.id, -settlement.amount)
+    }
+    return { paid: pending.length }
   })
 })
 

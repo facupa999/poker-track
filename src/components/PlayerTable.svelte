@@ -1,12 +1,13 @@
 <script>
   import { tick } from 'svelte'
-  import { confirmBuyin, rejectBuyin, cancelBuyin } from '../lib/services/buyinService.js'
+  import { cancelBuyin } from '../lib/services/buyinService.js'
   import { calculateAverageEntry } from '../lib/utils/playerTotals.js'
   import { userFacingError } from '../lib/utils/errors.js'
   import { formatMoney } from '../lib/utils/format.js'
 
-  /** @type {{players: Player[], buyins: (Buyin & {id: string})[], currentUserId: string, isAdmin: boolean, disabled?: boolean, pendingInPanel?: boolean, onBuyin?: (player: Player) => void}} */
-  let { players, buyins, currentUserId, isAdmin, disabled = false, pendingInPanel = false, onBuyin } = $props()
+  // Purchases can only change during play, which is when the page provides onBuyin.
+  /** @type {{players: Player[], buyins: (Buyin & {id: string})[], currentUserId: string, isAdmin: boolean, disabled?: boolean, onBuyin?: (player: Player) => void}} */
+  let { players, buyins, currentUserId, isAdmin, disabled = false, onBuyin } = $props()
 
   let rows = $derived(
     players.map((p) => {
@@ -27,20 +28,6 @@
   let reasonInput = $state(null)
   /** @type {HTMLElement} */
   let cancelTrigger
-
-  /** @param {{id: string}} buyin @param {string} action */
-  async function resolveBuyin(buyin, action) {
-    actionError = ''
-    busyBuyinId = buyin.id
-    try {
-      if (action === 'confirm') await confirmBuyin(buyin.id)
-      else await rejectBuyin(buyin.id)
-    } catch (cause) {
-      actionError = userFacingError(cause, 'No se pudo actualizar la compra')
-    } finally {
-      busyBuyinId = ''
-    }
-  }
 
   /** @param {string} buyinId @param {HTMLElement} trigger */
   async function beginCancel(buyinId, trigger) {
@@ -105,7 +92,7 @@
               {#if b.status === 'confirmed'}
                 <span class="ok" aria-hidden="true">✓</span><span class="sr-only">confirmada</span>
                 {#if b.cancellationRequest}<span class="pend">Cancelación pendiente</span>{/if}
-                {#if (row.state || 'active') === 'active' && (isAdmin || (row.userId === currentUserId && !b.cancellationRequest))}
+                {#if onBuyin && (row.state || 'active') === 'active' && (isAdmin || (row.userId === currentUserId && !b.cancellationRequest))}
                   <button
                     class="btn-cancel-chip"
                     onclick={(event) => beginCancel(b.id, event.currentTarget)}
@@ -128,7 +115,7 @@
           </button>
         {/if}
       </div>
-      {#if row.buyins.some((buyin) => buyin.id === cancellingBuyinId)}
+      {#if onBuyin && row.buyins.some((buyin) => buyin.id === cancellingBuyinId)}
         <div class="cancel-panel">
           <label for="cancel-reason-{cancellingBuyinId}">Motivo de cancelación</label>
           <input id="cancel-reason-{cancellingBuyinId}" bind:this={reasonInput} bind:value={cancelReason} maxlength="240" disabled={busyBuyinId === cancellingBuyinId} />
@@ -136,20 +123,6 @@
             <button class="btn-secondary" onclick={abandonCancel} disabled={busyBuyinId === cancellingBuyinId}>Volver</button>
             <button class="btn-reject" onclick={submitCancel} disabled={!cancelReason.trim() || busyBuyinId === cancellingBuyinId || disabled}>{isAdmin ? 'Cancelar compra' : 'Solicitar cancelación'}</button>
           </div>
-        </div>
-      {/if}
-      {#if isAdmin && !pendingInPanel && row.pending.length > 0}
-        <div class="admin-pending">
-          <span>Solicitudes pendientes</span>
-          {#each row.pending as buyin}
-            <div class="pending-item">
-              <span class="pending-amount">{formatMoney(buyin.amount)}</span>
-              <span class="pending-actions">
-                <button class="btn-confirm" onclick={() => resolveBuyin(buyin, 'confirm')} disabled={disabled || busyBuyinId === buyin.id}>✓ Confirmar</button>
-                <button class="btn-reject" onclick={() => resolveBuyin(buyin, 'reject')} disabled={disabled || busyBuyinId === buyin.id}>✗ Rechazar</button>
-              </span>
-            </div>
-          {/each}
         </div>
       {/if}
     </div>
@@ -292,40 +265,17 @@
   .pot-summary span { font-size: 0.8rem; opacity: 0.85; }
   .pot-summary strong { font-size: 1.35rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
 
-  .admin-pending { display: flex; flex-direction: column; gap: 0.4rem; color: var(--text-secondary); font-size: 0.85rem; }
-
-  .pending-item {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 0.6rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    margin-bottom: 0.5rem;
-  }
-
-  .pending-amount {
-    font-weight: 600;
-    font-size: 1rem;
-  }
-
-  .pending-actions {
-    display: flex;
-    gap: 0.5rem;
-  }
-
-  .btn-confirm, .btn-reject {
+  .btn-reject {
     min-height: 44px;
     padding: 0.5rem 1rem;
-    border: 1px solid transparent;
+    border: 1px solid var(--border);
     border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--danger);
     font-size: 0.85rem;
     font-weight: 600;
   }
 
-  .btn-confirm { background: var(--primary); color: white; }
-  .btn-reject { background: var(--surface); color: var(--danger); border-color: var(--border); }
-  .btn-confirm:hover { background: var(--primary-hover); }
   .btn-reject:hover { background: var(--danger-bg); }
   .action-error { color: var(--danger); background: var(--danger-bg); padding: 0.6rem; border-radius: var(--radius-sm); font-size: 0.85rem; }
   .cancel-panel { display: flex; flex-direction: column; gap: 0.45rem; padding: 0.65rem; background: var(--danger-bg); border-radius: var(--radius-sm); }
@@ -333,5 +283,5 @@
   .cancel-panel input { padding: 0.55rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
   .cancel-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
   .btn-secondary { min-height: 44px; padding: 0.5rem 1rem; border: none; border-radius: var(--radius-sm); background: var(--surface-alt); color: var(--text); }
-  .btn-confirm:disabled, .btn-reject:disabled, .btn-secondary:disabled { opacity: 0.5; }
+  .btn-reject:disabled, .btn-secondary:disabled { opacity: 0.5; }
 </style>

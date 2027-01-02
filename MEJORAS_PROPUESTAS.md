@@ -20,11 +20,25 @@ Ejemplo:
 
 Se recorrió la aplicación con emuladores, en teléfono y en escritorio. El resultado son las mejoras U5, U6 y R3, publicadas ese mismo día. La comprobación en el sitio publicado está en `RESULTADOS_TESTING.md`.
 
+Después se revisaron las partidas reales. Varias seguían abiertas desde hacía meses porque nadie había anotado las fichas finales, y otras se habían cerrado días más tarde y contaban en otro mes. De ahí salen U7 y R4, publicadas el 31/12/2026.
+
 ## Revisión del 24/12/2026
 
 Las correcciones se validaron en el entorno local. Para publicarlas hay que desplegar Functions, reglas, índices y Hosting juntos. Queda por verificar en dispositivos reales la instalación de la PWA y la entrega y apertura de notificaciones.
 
 ## Backlog
+
+- [x] **~~U7 — Cerrar las partidas viejas y saldar la mesa de una vez~~**
+  - Aplicada: 31/12/2026, commit `8d8eb03`.
+  - [x] Cerrar una partida sin fichas finales. Queda en el historial sin resultados ni pagos, no cuenta en las estadísticas y se puede reabrir si las fichas aparecen.
+  - [x] Avisar en el inicio y dentro de la partida cuando lleva un día o más abierta. A los participantes les recuerda buscar la partida correcta antes de cargar compras.
+  - [x] Marcar juntos todos los pagos pendientes de la mesa y poder deshacer cada uno.
+  - [x] Separar en los diálogos cancelar un cierre de reabrir una partida cerrada.
+
+- [x] **~~R4 — Contar cada partida en la fecha en que se jugó~~**
+  - Aplicada: 31/12/2026, commit `8d8eb03`.
+  - [x] Fechar los cierres tardíos y las correcciones dentro de las 24 horas posteriores a la creación de la partida. Antes, una partida de agosto cerrada en octubre sumaba en octubre.
+  - [x] Sacar de la tabla de jugadores los botones que fuera del juego siempre estaban deshabilitados.
 
 - [x] **~~U5 — Corregir la mesa cuando alguien no vino o la partida se creó por error~~**
   - Aplicada: 30/12/2026, commit `d442abd`.

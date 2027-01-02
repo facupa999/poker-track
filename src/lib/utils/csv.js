@@ -5,6 +5,9 @@ const movementStatus = {
   confirmed: 'Confirmado', pending: 'Pendiente', rejected: 'Rechazado', cancelled: 'Cancelado', superseded: 'Corregido',
 }
 
+/** @type {Record<string, string>} */
+const sessionStatus = { closed: 'Cerrada', unrecorded: 'Cerrada sin fichas finales' }
+
 /** @param {unknown} value */
 function quoted(value) {
   const text = String(value ?? '')
@@ -27,7 +30,7 @@ export function sessionToCSV({ session, buyins, cashouts, earlyExits = [], advan
   const add = (...values) => rows.push(csvRow(values))
 
   add('Partida', session.name || 'Partida sin nombre')
-  add('Estado', session.status === 'closed' ? 'Cerrada' : 'Activa')
+  add('Estado', sessionStatus[session.status] || 'Activa')
   add('Fecha', formatDay(session.createdAt))
   rows.push('')
 
@@ -46,7 +49,9 @@ export function sessionToCSV({ session, buyins, cashouts, earlyExits = [], advan
     const net = totalCashout - totalBuyin
     const type = p.userId ? 'Registrado' : 'Invitado'
 
-    add(p.seatNumber || '', p.displayName, type, buyinList, totalBuyin, totalCashout, net)
+    // Without final chips the result is unknown, not a loss of every purchase.
+    const result = session.status === 'unrecorded' ? ['', ''] : [totalCashout, net]
+    add(p.seatNumber || '', p.displayName, type, buyinList, totalBuyin, ...result)
   }
 
   rows.push('')
