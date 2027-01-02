@@ -1,4 +1,4 @@
-import { onCall, HttpsError } from 'firebase-functions/v2/https'
+import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https'
 import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore'
 import { getMessaging } from 'firebase-admin/messaging'
 import { getAuth } from 'firebase-admin/auth'
@@ -42,6 +42,8 @@ import { indexClosedSession, removeClosedSession, prepareResultIndex } from './r
 import { summarizeSessionPlayers } from './playerResults.js'
 import { createSessionInvite, redeemSessionInvite } from './sessionInvites.js'
 import { readSettlementAlias, saveSettlementAlias } from './settlementAliases.js'
+import { createMcpHandler } from './mcp.js'
+import { manageAccess } from './mcpAccess.js'
 
 initializeApp()
 
@@ -147,16 +149,19 @@ function correctionReason(value) {
 async function protectCallable(request, action) {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Tenés que iniciar sesión')
   if (!request.app) logger.warn('callable_without_app_check', { action })
+  await limitRequests(request.auth.uid, action)
+}
 
+async function limitRequests(userId, action) {
   const config = RATE_LIMITS[action]
-  const rateRef = db.collection('rateLimits').doc(stableDocumentId(request.auth.uid, action))
+  const rateRef = db.collection('rateLimits').doc(stableDocumentId(userId, action))
   const now = Timestamp.now()
   const result = await db.runTransaction(async (transaction) => {
     const snap = await transaction.get(rateRef)
     const next = nextRateLimitState(snap.data(), now.toMillis(), config)
     if (next.allowed) {
       transaction.set(rateRef, {
-        userId: request.auth.uid,
+        userId,
         action,
         count: next.count,
         windowStartedAt: Timestamp.fromMillis(next.windowStartedAtMs),
@@ -1613,3 +1618,13 @@ export const getSettlementAlias = onCall(CALLABLE_OPTIONS, async (request) => {
   await protectCallable(request, 'getSettlementAlias')
   return readSettlementAlias(db, request.auth.uid, validateSessionId(request.data?.sessionId), request.data?.settlementId)
 })
+
+export const mcpAccess = onCall(CALLABLE_OPTIONS, async (request) => {
+  await protectCallable(request, 'mcpAccess')
+  return manageAccess(db, request.auth.uid, request.data?.action)
+})
+
+// Read-only access for AI assistants. Hosting publishes it at /mcp.
+export const mcp = onRequest({
+  invoker: 'public', maxInstances: 5, concurrency: 20, timeoutSeconds: 30, memory: '256MiB',
+}, createMcpHandler({ db, auth: firebaseAuth, limitRequests: (uid) => limitRequests(uid, 'mcp') }))

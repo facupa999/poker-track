@@ -146,6 +146,11 @@
 - Probar un enlace vencido y uno de ingreso general cuando ya empezó el cierre. Ambos deben explicar por qué no se puede usar el enlace.
 - Enviar una propuesta, cambiar su estado como administrador global y actualizar **Mis propuestas** con la cuenta autora. Las demás cuentas solo deben poder listar sus propias propuestas.
 
+## Asistentes de IA
+
+- Generar una clave desde Perfil, conectarla en un asistente y preguntar por resultados, deudas y la mesa en curso. Comparar las respuestas con Estadísticas y con la partida.
+- Generar otra clave y comprobar que la anterior deje de funcionar. Desconectar y comprobar que la nueva tampoco funcione.
+
 ## Migración de datos activos
 
 - Configurar credenciales de Admin SDK antes de ejecutar el script: `$env:GOOGLE_APPLICATION_CREDENTIALS = 'C:\ruta\service-account.json'` o `gcloud auth application-default login`. El proyecto se toma de `.firebaserc` y también puede indicarse con `--project <id>`.

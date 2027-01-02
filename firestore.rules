@@ -124,6 +124,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Solo Functions lee y escribe las claves de acceso para asistentes.
+    match /mcpAccess/{userId} {
+      allow read, write: if false;
+    }
+
     match /settlements/{settlementId} {
       allow read: if isGlobalAdmin() || isSessionMember(resource.data.sessionId);
       // La liquidación se genera únicamente dentro de la Function callable de cierre.

@@ -4,6 +4,7 @@
   import { auth, getPrivateProfile, logout, saveProfile, requireUser } from '../lib/auth.js'
   import { storage } from '../lib/firebase.js'
   import { deleteObject, getBlob, ref, uploadBytes } from 'firebase/storage'
+  import AssistantAccess from '../components/AssistantAccess.svelte'
   import MobileNav from '../components/MobileNav.svelte'
   import { enableNotifications, notificationsAreReady } from '../lib/notifications.js'
   import { getTheme, toggleTheme } from '../lib/theme.js'
@@ -27,6 +28,7 @@
   let settingsMessage = $state('')
   let settingsError = $state(false)
   let loggingOut = $state(false)
+  let connectingAssistant = $state(false)
 
   const avatarRef = () => ref(storage, `avatars/${requireUser().uid}/profile`)
 
@@ -264,6 +266,10 @@
           <span>Notificaciones</span>
           <strong>{enablingNotifications ? 'Activando...' : notificationsReady ? 'Activadas' : 'Activar'}</strong>
         </button>
+        <button type="button" class="setting-row" aria-haspopup="dialog" onclick={() => connectingAssistant = true}>
+          <span>Conectar un asistente de IA</span>
+          <strong aria-hidden="true">→</strong>
+        </button>
         <button type="button" class="setting-row" onclick={() => push('/suggestions')}>
           <span>Proponer una mejora</span>
           <strong aria-hidden="true">→</strong>
@@ -276,6 +282,7 @@
     {/if}
   </main>
   <MobileNav active="profile" />
+  {#if connectingAssistant}<AssistantAccess onClose={() => connectingAssistant = false} />{/if}
 </div>
 
 <style>

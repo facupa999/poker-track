@@ -26,6 +26,8 @@ export const RATE_LIMITS = Object.freeze({
   setSettlementAlias: { limit: 30, windowMs: 60 * 60 * 1000 },
   getSettlementAlias: { limit: 120, windowMs: 60 * 60 * 1000 },
   recordSettlementCashPayment: { limit: 30, windowMs: 60 * 60 * 1000 },
+  mcpAccess: { limit: 30, windowMs: 60 * 60 * 1000 },
+  mcp: { limit: 600, windowMs: 60 * 60 * 1000 },
   submitSuggestion: { limit: 5, windowMs: 60 * 60 * 1000 },
 })
 

@@ -44,6 +44,16 @@ node functions/scripts/report-session-adoption.js 'ID_DEL_PROYECTO' 30
 
 Las invitaciones vencen después de ocho horas. Un enlace de ingreso sirve mientras la partida esté en juego. El enlace de asiento se consume con una cuenta. Publicá Functions, Rules, índices y Hosting en la misma entrega para habilitar los enlaces, los alias y los nuevos filtros.
 
+## Asistentes de IA (MCP)
+
+La función `mcp` responde consultas de asistentes compatibles con MCP y Hosting la publica en `/mcp`. Es de solo lectura. Cada cuenta genera su clave en **Perfil > Conectar un asistente de IA** y puede tener una sola: generar otra reemplaza la anterior. En `mcpAccess/{uid}` se guarda solo el hash, sin acceso desde el navegador.
+
+Herramientas: `mis_resultados`, `mis_pagos_pendientes`, `partidas_abiertas` y `ver_partida`. El Admin SDK no pasa por Firestore Rules, así que `functions/mcpQueries.js` comprueba en cada consulta que la cuenta participe en la partida. El rol de administrador global no amplía el acceso.
+
+El límite es de 600 solicitudes por hora y por cuenta. Para cortar el acceso de alguien, borrá su documento en `mcpAccess`. Este punto de acceso no usa App Check, porque los asistentes no pueden emitir esos tokens. Publicá Functions, Firestore Rules y Hosting en la misma entrega.
+
+Las apps de chat que solo aceptan servidores MCP con inicio de sesión OAuth todavía no se pueden conectar.
+
 ## App Check gradual
 
 1. Crear una clave web de reCAPTCHA Enterprise y registrarla para la app web en Firebase App Check.
