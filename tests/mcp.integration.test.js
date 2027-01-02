@@ -16,7 +16,7 @@ const { StreamableHTTPClientTransport } = requireFunctions('@modelcontextprotoco
 const express = requireFunctions('express')
 
 const projectId = 'poker-track-mcp-test'
-const users = { ana: {}, beto: {}, caro: {}, baja: { disabled: true } }
+const users = { ana: {}, beto: {}, caro: {}, dani: {}, baja: { disabled: true } }
 let limited = false
 let app
 let db
@@ -85,18 +85,28 @@ beforeAll(async () => {
     name: 'hoy', status: 'active', stage: 'active', createdBy: 'ana', createdAt: at('2026-12-30T23:00:00Z'),
     players: [players[0], { ...players[1], state: 'departed' }, players[2]], playerIds: ['ana', 'beto'],
   })
+  batch.set(db.doc('sessions/sin-fichas'), {
+    name: 'sin-fichas', status: 'unrecorded', createdBy: 'ana', createdAt: at('2026-05-01T23:00:00Z'), closedAt: at('2026-05-02T03:00:00Z'),
+    players: [players[0], { ...players[1], state: 'departed' }], playerIds: ['ana', 'beto'],
+  })
+  const recent = { createdBy: 'dani', createdAt: Timestamp.now(), players: [{ userId: 'dani', displayName: 'Dani' }, players[2]], playerIds: ['dani'] }
+  batch.set(db.doc('sessions/reciente'), { ...recent, name: 'reciente', status: 'active' })
+  batch.set(db.doc('sessions/recien-cerrada'), { ...recent, name: 'recien-cerrada', status: 'closed', closedAt: Timestamp.now() })
   const movement = (path, sessionId, playerId, data) => batch.set(db.doc(path), { sessionId, playerId, ...data })
   movement('buyins/1', 'hoy', 'ana', { amount: 4000, status: 'confirmed' })
   movement('buyins/2', 'hoy', 'beto', { amount: 4000, status: 'confirmed' })
   movement('buyins/3', 'hoy', 'guest-1', { amount: 2000, status: 'pending' })
   movement('earlyExits/1', 'hoy', 'beto', { cashoutAmount: 1500, status: 'confirmed' })
   movement('buyins/4', 'junio', 'ana', { amount: 4000, status: 'confirmed' })
+  movement('buyins/5', 'sin-fichas', 'ana', { amount: 4000, status: 'confirmed' })
+  movement('earlyExits/2', 'sin-fichas', 'beto', { cashoutAmount: 500, status: 'confirmed' })
   movement('cashouts/1', 'junio', 'ana', { amount: 1000 })
   const debt = (id, sessionId, fromPlayerId, toPlayerId, amount, status) =>
     batch.set(db.doc(`settlements/${id}`), { sessionId, fromPlayerId, toPlayerId, amount, status })
   debt('1', 'junio', 'ana', 'beto', 3000, 'pending')
   debt('2', 'marzo', 'guest-1', 'ana', 700, 'pending')
   debt('3', 'marzo', 'beto', 'ana', 1000, 'paid')
+  debt('5', 'recien-cerrada', 'dani', 'guest-1', 500, 'pending')
   debt('4', 'ajena', 'guest-1', 'beto', 9000, 'pending')
   await batch.commit()
 
@@ -176,6 +186,22 @@ it('muestra una partida solo a sus participantes', async () => {
   expect((await caro.ask('partidas_abiertas')).partidas).toEqual([])
   expect(await caro.ask('mis_pagos_pendientes')).toMatchObject({ debo: [], me_deben: [] })
   expect((await caro.ask('ver_partida', { id: 'hoy' })).error).toBeTruthy()
+})
+
+it('distingue lo reciente de lo que quedó sin marcar', async () => {
+  const ana = await connect('ana')
+  expect((await ana.ask('mis_pagos_pendientes')).debo[0].probablemente_ya_saldado).toBe(true)
+  expect((await ana.ask('partidas_abiertas')).partidas[0].probablemente_ya_termino).toBe(true)
+  const dani = await connect('dani')
+  expect((await dani.ask('mis_pagos_pendientes')).debo[0].probablemente_ya_saldado).toBe(false)
+  expect((await dani.ask('partidas_abiertas')).partidas[0].probablemente_ya_termino).toBe(false)
+})
+
+it('no inventa resultados de una partida cerrada sin fichas finales', async () => {
+  const { ask } = await connect('ana')
+  const session = await ask('ver_partida', { id: 'sin-fichas' })
+  expect(session).toMatchObject({ estado: 'cerrada sin fichas finales', etapa: null, pozo: 4000, pagos: [], probablemente_ya_termino: false })
+  expect(session.jugadores.map((player) => [player.fichas_finales, player.resultado])).toEqual([[null, null], [null, null]])
 })
 
 it('rechaza claves ausentes, alteradas, reemplazadas, revocadas y de cuentas dadas de baja', async () => {

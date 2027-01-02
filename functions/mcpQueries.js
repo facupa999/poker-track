@@ -9,8 +9,10 @@ import { playerKey } from './sessionPlayers.js'
 // account and check its membership. The global admin role grants nothing extra.
 
 const stages = { active: 'en juego', cashout: 'contando fichas', settlement: 'por cerrar' }
-const statuses = { active: 'abierta', closed: 'cerrada', cancelled: 'anulada' }
+const statuses = { active: 'abierta', closed: 'cerrada', unrecorded: 'cerrada sin fichas finales', cancelled: 'anulada' }
 const paymentStatuses = { pending: 'pendiente', paid: 'pagado' }
+// The group settles in person and forgets to mark it, so a day later it is an oversight.
+const overADayAgo = (time) => Boolean(time) && Date.now() - time.toMillis() > 24 * 60 * 60 * 1000
 const plain = (text) => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es-AR').trim()
 const isMember = (session, uid) => (session.playerIds || []).includes(uid) || session.createdBy === uid
 const playerName = (session, id) => (session.players || []).find((player) => playerKey(player) === id)?.displayName || 'Jugador'
@@ -63,7 +65,7 @@ export async function pendingPayments(db, uid) {
     return [{
       jugador: playerName(session, payment[otherField]), monto: payment.amount,
       partida: session.name || 'Partida sin nombre', fecha: sessionDateKey(session.closedAt) || null,
-      partida_id: payment.sessionId,
+      partida_id: payment.sessionId, probablemente_ya_saldado: overADayAgo(session.closedAt),
     }]
   })
   const debo = rows(owed.docs, 'toPlayerId')
@@ -84,14 +86,16 @@ async function describeSession(db, uid, id, session) {
     estado: statuses[session.status] || session.status,
     etapa: session.status === 'active' ? stages[sessionStage(session)] || sessionStage(session) : null,
     fecha: sessionDateKey(session.closedAt || session.createdAt) || null,
+    probablemente_ya_termino: session.status === 'active' && overADayAgo(session.createdAt),
     admin: session.adminDisplayName || playerName(session, currentAdminId(session)),
     pozo: buyins.reduce((sum, buyin) => sum + confirmedContribution(buyin), 0),
     jugadores: (session.players || []).map((player) => {
       const key = playerKey(player)
       const total = totals.get(key) || { buyins: 0, cashouts: 0 }
       // Until the table closes only someone who already left has a result.
+      // A game closed without final chips has none.
       const departed = playerState(player) === 'departed'
-      const known = closed || departed
+      const known = closed || (departed && session.status === 'active')
       return {
         nombre: player.displayName, soy_yo: player.userId === uid, asiento: player.seatNumber ?? null,
         se_retiro: departed, compras: total.buyins,
